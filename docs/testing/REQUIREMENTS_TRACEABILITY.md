@@ -37,7 +37,7 @@
 | GSC-016 | Сохранение повторяющихся строк заданий как отдельных экземпляров | GIVEE_RESEARCH, разделы 10.6–10.9 | Тестовые fixtures Promo #1508/#1491 и Raffle #1510/#1513 | OBSERVED; требует реализации |
 | GSC-017 | Раздельные Promo/Raffle reward flow | GIVEE_RESEARCH, раздел 10.9 | Интеграционные тесты мгновенной награды и регистрации в Raffle | OBSERVED; требует реализации |
 | GSC-018 | Ожидание и повторная проверка Givee | GIVEE_RESEARCH, раздел 10.10 | Тест pending, timeout, повторного чтения и проверки результата | Клиентское поведение OBSERVED; backend UNKNOWN |
-| GSC-019 | Steam Cards YES/NO/UNKNOWN с источником доказательства | GIVEE_RESEARCH, разделы 10.6–10.9 | Fixtures AppID 2792610, 1818810, 5495900, 4097890 | YES для 2792610 и 5495900; UNKNOWN для 1818810 и 4097890 |
+| GSC-019 | Steam Cards YES/NO/UNKNOWN с источником доказательства | GIVEE_RESEARCH, разделы 10.6–10.9 и 10.18 | Fixtures восьми AppID; Steam Store categories id=29 + SteamDB cross-check | YES: 2792610, 2629330, 467090, 5495900; NO: 1818810, 4097890, 3522760, 5327880; UNKNOWN при недостоверном ответе |
 | REF-001 | GiveawayCompanion как референс без обязательной runtime-зависимости | GIVEAWAY_COMPANION_REVIEW, раздел 8 | Проверка состава проекта и лицензионных уведомлений | Решение документировано; код не заимствован |
 
 | GSC-020 | Парсер расширенного набора типов заданий | GIVEE_RESEARCH, раздел 10.15 | Fixtures #1486 и #1425: Discord, timed F2P/demo, curator, groups | OBSERVED; требует реализации |
@@ -46,3 +46,5 @@
 | GSC-022 | Разделение CAPTCHA по назначению: AccountAuthenticationChallenge и EventFinalSubmissionChallenge | GIVEE_RESEARCH, раздел 10.16 | Fixtures HTML Promo #1486 и Raffle #1510; проверка разметки script/widget | OBSERVED на уровне клиентского HTML; серверная проверка UNKNOWN |
 
 | GSC-023 | Раздельная обработка одиночной и групповой проверки задач | GIVEE_RESEARCH, разделы 10.10 и 10.17 | Fixtures одиночного action и groupCheck: action.wait, pending polling, timeout, maxIterations, критическая ошибка | Клиентская логика OBSERVED; серверная семантика UNKNOWN |
+
+| GSC-024 | Steam Cards checker по Steam Store AppDetails | GIVEE_RESEARCH, раздел 10.18 | Тест success/category id=29, mismatch AppID/name, missing categories, timeout, rate limit и fallback | Источник исследован; checker не реализован |
