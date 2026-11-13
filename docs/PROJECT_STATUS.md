@@ -103,6 +103,13 @@ Discord полностью исключён по прямому указанию
 
 Подробности: [GIVEE_RESEARCH.md, раздел 10.10](research/GIVEE_RESEARCH.md#1010-публичный-клиентский-javascript-и-подтверждение-задач).
 
+
+## Дополнительная проверка GiveawayCompanion Steam methods — 13 ноября 2026 года
+
+Исходник GiveawayCompanion 1.9.2 прочитан глубже: определены его способы начального чтения списка групп и userdata, локальные state checks Wishlist/Follow/Group, а также отдельные operation endpoints Join Group / Wishlist / Follow Game с проверкой HTTP-ответа. Эти сведения добавлены как технический референс; endpoints не считаются официальным стабильным API, код не копируется и не запускается. Обработчики Collector не реализованы и не переводятся в SUPPORTED.
+
+Подробности: [GIVEAWAY_COMPANION_REVIEW.md, раздел 10](research/GIVEAWAY_COMPANION_REVIEW.md#10-дополнительный-разбор-steam-state-check-и-действий--13112026).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.

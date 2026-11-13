@@ -55,3 +55,5 @@
 
 
 | GSC-027 | Разделение task verification и финального получения награды/регистрации | PRODUCT_SPEC, разделы 10–11; GIVEE_RESEARCH, раздел 10.10.1 | Проверка, что `data-result` собирается в hidden field `actions`, а финальный event-form использует POST и hCaptcha; Promo CTA Get cdkey, Raffle CTA Register entry | Client-side flow OBSERVED для четырёх событий; backend response и reward delivery UNKNOWN |
+
+| GSC-028 | Разделение Steam state reader, Steam action и Givee task confirmation | GIVEAWAY_COMPANION_REVIEW, раздел 10; GIVEE_RESEARCH, раздел 10.23 | Fixtures: `rgWishlist`, `rgFollowedApps`, `rgOwnedApps`, Group joined/approval states, distinct operation response checks | Наблюдения стороннего source code; Collector handlers не реализованы, endpoints не считаются стабильным API |
