@@ -925,3 +925,74 @@ https://steamcommunity.com/groups/gamescrapper
 Это расхождение не меняет сопоставление URL → task rows в разделе 10.21 и не меняет категорию Steam Trading Cards: для всех пяти task-target AppID в успешных AppDetails категория id=29 отсутствует.
 
 Метка: OBSERVED_CONFLICT, 13.11.2026.
+
+
+## 10.21. Цели Steam из авторизованной раздачи #1508 — ссылки владельца
+
+**Источник:** USER_PROVIDED_URLS. Владелец прислал восемь ссылок в порядке строк авторизованного скриншота. Сопоставление ниже выполнено по этому порядку и по видимым названиям заданий. Discord-ссылки намеренно отсутствуют.
+
+### 10.21.1. Сопоставление ссылок и строк
+
+| Порядок | Строка на скриншоте | Целевой объект | AppID / ID | Прямая ссылка | Публичная проверка |
+|---:|---|---|---:|---|---|
+| 1 | Поиграйте в эту F2P-игру 30 минут | Raid of Lust: Match & Magic | 4596170 | https://store.steampowered.com/app/4596170/Raid_of_Lust_Match_Magic/ | Steam AppDetails: success=true, type=game, is_free=true |
+| 2 | Поиграйте в демку в Steam 30 минут | Island Sort Demo | 5426450 | https://store.steampowered.com/app/5426450/Island_Sort_Demo/ | Steam AppDetails: success=true, type=demo, category id=10 Game demo |
+| 3 | Добавьте игру в список желаемого Steam | Cowgirl Milk Cafe | 4529690 | https://store.steampowered.com/app/4529690/Cowgirl_Milk_Cafe/ | Steam AppDetails: success=true, type=game |
+| 4 | Подпишитесь на игру в Steam | Cowgirl Milk Cafe | 4529690 | https://store.steampowered.com/app/4529690/Cowgirl_Milk_Cafe/ | Та же игра и тот же AppID, но другой task type |
+| 5 | Добавьте игру в список желаемого Steam | NebulArena | 3634320 | https://store.steampowered.com/app/3634320/NebulArena/ | Steam AppDetails: success=true, type=game |
+| 6 | Добавьте игру в список желаемого Steam | Island Sort | 5329820 | https://store.steampowered.com/app/5329820/Island_Sort/ | Steam AppDetails: success=true, type=game |
+| 7 | Подпишитесь на куратора в Steam | Steam Curator | 46580216 | https://steamcommunity.com/curator/46580216/ | ID получен от владельца; публичная страница в текущем извлечении не раскрыла display name |
+| 8 | Вступите в группу "GameScrapper" в Steam | Steam Group GameScrapper | gamescrapper | https://steamcommunity.com/groups/gamescrapper | Публичное имя и vanity URL подтверждены |
+
+### 10.21.2. Важная трактовка повторной ссылки Cowgirl Milk Cafe
+
+Владелец прислал Cowgirl Milk Cafe дважды. По порядку скриншота:
+- первая ссылка относится к Wishlist;
+- вторая — к Follow game.
+
+Это не две одинаковые Wishlist-задачи. Модель должна хранить task type отдельно от target AppID: два обработчика могут ссылаться на один AppID 4529690.
+
+Три Wishlist на скриншоте направлены на разные игры:
+- Cowgirl Milk Cafe — 4529690;
+- NebulArena — 3634320;
+- Island Sort — 5329820.
+
+### 10.21.3. Trading Cards: не путать игру раздачи с целями заданий
+
+Повторный публичный запрос Steam Store AppDetails для пяти уникальных target AppID вернул success=true, совпадающий AppID/name и полный categories массив. Категория Steam Trading Cards — id=29.
+
+| Target AppID | Игра | Категория 29 | Вывод по target game |
+|---:|---|---|---|
+| 4596170 | Raid of Lust: Match & Magic | Нет | NO |
+| 5426450 | Island Sort Demo | Нет | NO |
+| 4529690 | Cowgirl Milk Cafe | Нет | NO |
+| 3634320 | NebulArena | Нет | NO |
+| 5329820 | Island Sort | Нет | NO |
+
+Это не противоречит фильтру раздачи. Игра самой раздачи #1508 — Stickman Killing Zombie, AppID 2792610 — имеет Steam Trading Cards (YES). AppID заданий являются отдельными Steam targets и не должны подменять AppID игры-награды при фильтрации событий.
+
+### 10.21.4. Discord — полностью вне области обработки
+
+Владелец отдельно подтвердил: Discord не трогаем. Поэтому:
+- Discord linking gate игнорируется;
+- Discord server task игнорируется;
+- никакого Discord OAuth, связывания аккаунта, вступления или проверки membership не выполняется;
+- Discord не включается в поддерживаемые task handlers и не хранится как задача для автоматизации.
+
+Наблюдения Discord из разделов 10.19 и 10.20 сохраняются только как исторические заметки об интерфейсе Givee, а не как требование Collector.
+
+### 10.21.5. Ограничения доказательства
+
+Ссылки получены от владельца и сопоставлены со строками по их порядку на скриншоте. Публичный Steam AppDetails подтвердил тип и метаданные приложений, но не подтверждает текущее выполнение Wishlist, Follow, Playtime, curator follow или group membership.
+
+Curator ID известен, но display name не удалось независимо подтвердить публичным извлечением. Название Steam Group GameScrapper и vanity URL подтверждены.
+
+Не выполнялись:
+- добавление игр в Wishlist;
+- Follow игр или кураторов;
+- вступление в Steam Group;
+- запуск игр или демо;
+- привязка Discord;
+- проверки заданий через Givee.
+
+Метка: USER_PROVIDED_URLS + OBSERVED_PUBLIC_STEAM_APPDETAILS, 13.11.2026.
