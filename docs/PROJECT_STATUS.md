@@ -62,6 +62,15 @@
 
 Исследование: [GIVEE_RESEARCH.md, раздел 10.20](research/GIVEE_RESEARCH.md#1020-авторизованный-вид-promo-1508-по-скриншоту-владельца).
 
+
+## Steam target URL для авторизованных заданий Promo #1508
+
+Владелец передал восемь URL, скопированных из авторизованной Givee-страницы. Сопоставлены: F2P 30m → Raid of Lust: Match & Magic (4596170); Demo 30m → Island Sort Demo (5426450); Wishlist → Cowgirl Milk Cafe (4529690); Follow Game → тот же Cowgirl Milk Cafe (4529690); Wishlist → NebulArena (3634320); Wishlist → Island Sort (5329820); Follow Curator → GameScrapper (46580216); Join Group → GameScrapper (slug gamescrapper). Повтор Cowgirl Milk Cafe — два отдельных задания, не дубликат для удаления.
+
+Все пять AppDetails ответов успешные, с совпадающими AppID/name и полным categories. Ни у одной из пяти task-target игр не присутствует category 29. Это не влияет на Trading Cards статус игры-награды Promo #1508 (AppID 2792610), который проверяется отдельно.
+
+Исследование: [GIVEE_RESEARCH.md, раздел 10.21](research/GIVEE_RESEARCH.md#1021-авторизованные-steam-target-url-для-promo-1508--данные-владельца).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
