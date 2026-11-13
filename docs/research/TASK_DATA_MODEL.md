@@ -190,6 +190,23 @@ Givee Action ID, Steam AppID, curator ID, group slug и внутренний ID 
 | #1504 Canada Clash | RAFFLE | 10 | 10 | Email ×1; Steam Level ×1; Wishlist ×6; Curator ×1; Group ×1 |
 | #1511 Owl Skips | RAFFLE | 10 | 10 | Email ×1; Steam Level ×1; Wishlist ×5; Follow Game ×1; Curator ×1; Group ×1 |
 
+### 8.1. Конкретный пример #1508: Givee Action ID отдельно от Steam target
+
+| Givee Action ID | Нормализованный тип | Target | Основание связи |
+|---:|---|---|---|
+| — | EMAIL_CONFIRMATION | Givee account | Авторизованный DOM; отдельный action/go ID не обнаружен |
+| — | STEAM_LEVEL_MINIMUM | Steam account; min_level=1 | Авторизованный DOM; отдельный action/go ID не обнаружен |
+| 7236 | STEAM_PLAYTIME (F2P_GAME, 30 min) | Raid of Lust: Match & Magic — AppID 4596170 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7237 | STEAM_PLAYTIME (DEMO, 30 min) | Island Sort Demo — AppID 5426450 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7243 | STEAM_WISHLIST | Cowgirl Milk Cafe — AppID 4529690 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7253 | STEAM_FOLLOW_GAME | Cowgirl Milk Cafe — AppID 4529690 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7238 | STEAM_WISHLIST | NebulArena — AppID 3634320 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7239 | STEAM_WISHLIST | Island Sort — AppID 5329820 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7241 | STEAM_FOLLOW_CURATOR | Curator ID 46580216 | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+| 7242 | STEAM_JOIN_GROUP | Group slug gamescrapper | OBSERVED_DOM_ID + USER_PROVIDED_URLS + ORDERED_CROSS_REFERENCE |
+
+Это сопоставление корректно для исследовательского fixture #1508, но не раскрывает backend payload Givee. Один анонимный GET по /ru/action/go/7236 завершился страницей входа; targets остальных Action ID не проверялись прямым публичным разрешением.
+
 ### 8.1. Результат ручной проверки
 
 Модель покрывает все подтверждённые in-scope типы и вариации в восьми существующих примерах:
