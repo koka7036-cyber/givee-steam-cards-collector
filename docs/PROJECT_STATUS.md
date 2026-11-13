@@ -110,6 +110,14 @@ Discord полностью исключён по прямому указанию
 
 Подробности: [GIVEAWAY_COMPANION_REVIEW.md, раздел 10](research/GIVEAWAY_COMPANION_REVIEW.md#10-дополнительный-разбор-steam-state-check-и-действий--13112026).
 
+## Матрица возможностей заданий Givee — 13 ноября 2026 года
+
+Создана отдельная исследовательская матрица типов задач Promo #1508: Email, Steam Level, F2P playtime, Demo playtime, Wishlist, Follow Game, Follow Curator и Steam Group. Для каждого типа разделены target, внешние свидетельства, неизвестная серверная семантика и статус Collector.
+
+Все task handlers Collector по-прежнему NOT_IMPLEMENTED. GiveawayCompanion рассматривается только как технический reference; его Steam методы не повышают статус обработчиков Collector.
+
+Подробности: [TASK_CAPABILITY_MATRIX.md](research/TASK_CAPABILITY_MATRIX.md).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
