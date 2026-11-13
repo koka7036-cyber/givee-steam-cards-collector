@@ -71,6 +71,11 @@
 
 Исследование: [GIVEE_RESEARCH.md, раздел 10.21](research/GIVEE_RESEARCH.md#1021-авторизованные-steam-target-url-для-promo-1508--данные-владельца).
 
+
+## Оговорка по release metadata task-target игр
+
+Повторная проверка выявила расхождение дат между AppDetails и индексированной страницей Steam для Raid of Lust: Match & Magic; Cowgirl Milk Cafe также показывает coming_soon/date рядом с сообщением о недоступности. Поэтому release status task-target игры не используется как жёсткий признак; при конфликте — UNKNOWN/CONFLICTING. Подробности в GIVEE_RESEARCH.md, раздел 10.22.
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
