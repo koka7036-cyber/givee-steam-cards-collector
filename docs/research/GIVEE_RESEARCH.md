@@ -1008,3 +1008,40 @@ https://steamcommunity.com/groups/gamescrapper
 Это расхождение не меняет сопоставление URL → task rows в разделе 10.21 и не меняет категорию Steam Trading Cards: для всех пяти task-target AppID в успешных AppDetails категория id=29 отсутствует.
 
 Метка: OBSERVED_CONFLICT, 13.11.2026.
+
+## 10.23. Дополнительный разбор Steam state-check в GiveawayCompanion 1.9.2 — 13.11.2026
+
+Дополнительно прочитан исходник `GiveawayCompanion.user.js` из публичной ветки `master`, версия 1.9.2, файл SHA `98c89b7bfefe15d60f11f38137bc3f8ebcf51980`. Это продолжение анализа Issue #4; решение об использовании только как технического референса не меняется.
+
+Подтверждённая исходником схема чтения состояния:
+- GET `steamcommunity.com/my/groups` — проверка авторизации и первичное получение списка групп;
+- GET `store.steampowered.com/dynamicstore/userdata/?v=275&id={user_id}&t={timestamp}` — получение массивов `rgWishlist`, `rgFollowedApps`, `rgOwnedApps`;
+- membership checks выполняются по локально загруженным спискам;
+- `isAppWishlisted` считает и наличие игры в Wishlist, и принадлежность игры аккаунту как выполненное состояние для кнопки userscript.
+
+Обнаруженные в исходнике методы изменения состояния:
+- Join Group: POST на `steamcommunity.com/groups/{group}`; после ответа перечитывается/разбирается HTML группы и ожидается статус `joined`;
+- Wishlist: POST на `store.steampowered.com/api/addtowishlist`; userscript проверяет HTTP 200 и JSON `success === true`;
+- Follow Game: POST на `store.steampowered.com/explore/followgame/`; userscript проверяет HTTP 200 и тело `true`.
+
+Для Group page userscript распознаёт `joined`, `approval`, `not_joined`, `not_logged`, `not_found`, `wrong_page`. Эти статусы — классификация HTML конкретной версии userscript, а не серверные enum Givee/Steam.
+
+Givee DOM selectors из userscript:
+- Steam Group: строка `.fa-steam-symbol`;
+- Wishlist: строка `.fa-plus-circle`, включая `data-steam-wishlist-appid`;
+- Follow Game: строка `.fa-heart`;
+- подтверждение Givee: `.event-action-buttons .glyphicon-refresh`;
+- признак входа на Givee: `a[href*="logout"]`.
+
+**Интерпретация для Collector:**
+1. Steam state reader и Steam action executor — разные capability.
+2. Steam action result и Givee task confirmation — разные статусы и разные источники доказательства.
+3. Повторяющиеся строки Givee нельзя объединять, даже когда одинаковый target action можно не повторять.
+4. Owned и Wishlist — отдельные факты; то, что userscript считает Owned достаточным для своей кнопки Wishlist, не означает, что Givee принимает Owned вместо Wishlist.
+5. Endpoints из userscript не считаются официально документированным/стабильным API и требуют отдельной повторной проверки перед выбором реализации.
+
+Ни userscript, ни сетевые Steam POST-запросы не запускались. Session ID/cookies не извлекались и не сохранялись. Код не копировался.
+
+Подробная карта методов: [GIVEAWAY_COMPANION_REVIEW.md, раздел 10](GIVEAWAY_COMPANION_REVIEW.md#10-дополнительный-разбор-steam-state-check-и-действий--13112026).
+
+Метка: OBSERVED_SOURCE_CODE, 13.11.2026.
