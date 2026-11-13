@@ -73,3 +73,16 @@
 - `https://givee.club/en/event/1513` — Raffle #1513, форма `/en/event/enter/1513`, CTA Register entry.
 
 Наблюдаемая client-side форма использует скрытое поле `actions` и hCaptcha widget. Серверная обработка этих полей не исследована. Никакие формы или action-check endpoints не отправлялись.
+
+
+## 8. Авторизованный DOM и action ID Promo #1508 — 14.11.2026
+
+Выполнен read-only осмотр авторизованной страницы Promo #1508. В href восьми Steam task rows обнаружены Givee routes /ru/action/go/{id} и ID: 7236, 7237, 7243, 7253, 7238, 7239, 7241, 7242. Два условия — email confirmation и Steam Level — не имели отдельного action/go ID в просмотренном DOM.
+
+Связь этих ID с Steam targets построена по порядку строк на странице и списку Steam URL, ранее переданному владельцем (см. GIVEE_RESEARCH.md, разделы 10.21 и 10.24). Это ORDERED_CROSS_REFERENCE, не прямое подтверждение server payload. Targets отдельно сверены с Steam AppDetails в ранее сохранённом исследовании.
+
+Для /ru/action/go/7236 выполнен один анонимный GET: результатом стала страница входа /ru/account/auth, целевой Steam URL не был виден без авторизации. Другие action IDs публично не разрешались.
+
+Предел исследования: не нажимались кнопки и не открывались task links из авторизованной страницы; не отправлялись POST /action/check/{id} и event-entry формы; CAPTCHA не проходилась; Steam/Givee состояние аккаунта не изменялось. Секреты и session data не извлекались и не сохранялись.
+
+Метки: OBSERVED_DOM_ID, USER_PROVIDED_URLS, ORDERED_CROSS_REFERENCE, REVALIDATION_REQUIRED.
