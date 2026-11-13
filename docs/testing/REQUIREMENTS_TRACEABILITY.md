@@ -42,3 +42,7 @@
 
 | GSC-020 | Парсер расширенного набора типов заданий | GIVEE_RESEARCH, раздел 10.15 | Fixtures #1486 и #1425: Discord, timed F2P/demo, curator, groups | OBSERVED; требует реализации |
 | GSC-021 | Отделение метаданных игры от task instances | GIVEE_RESEARCH, раздел 10.15 | Тесты Steam Cards/Achievements/Reviews/Library counter как независимых полей | OBSERVED; требует реализации |
+
+| GSC-022 | Моделирование случайного пула наград как reward_items[] | PRODUCT_SPEC, разделы 4.2 и 4.5; GIVEE_RESEARCH, разделы 10.17–10.18 | Fixture #1138 с несколькими продуктами и отдельными AppID | OBSERVED; требует реализации |
+| GSC-023 | Проверка Steam Trading Cards каждого продукта случайного пула | PRODUCT_SPEC, раздел 4.5; GIVEE_RESEARCH, раздел 10.17 | Fixture смешанного пула с кандидатами YES и NO; агрегат не должен становиться ALL_YES | OBSERVED; требует реализации |
+| GSC-024 | Различение стандартного Get cdkey и альтернативного Install game flow | GIVEE_RESEARCH, разделы 10.16 и 10.18 | Fixtures для двух типов страниц; проверка reward mode | OBSERVED; полный flow требует исследования |

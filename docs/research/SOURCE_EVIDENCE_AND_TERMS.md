@@ -60,3 +60,16 @@
 - Steam Subscriber Agreement: https://store.steampowered.com/agreement/?l=english — публичная формулировка раздела 4.C и исключение expressly permitted в контексте раздела 4.B.
 
 Эти публичные источники не содержат конфиденциальную переписку владельца.
+
+## 7. Дополнительные публичные материалы Givee — 13.11.2026
+
+- https://givee.club/event/1 — The Descendant, Steam AppID 351940; страница содержит инструкцию **Install game** вместо стандартной таблицы задач/Get cdkey; OBSERVED, REVALIDATION_REQUIRED.
+- https://givee.club/event/1138 — Promo с рандомным пулом из нескольких Steam-продуктов, 11 строк задач и общим тегом Trading Cards; OBSERVED.
+- https://store.steampowered.com/app/860860/ — Suicide Guy: Sleepin' Deeply, Steam Trading Cards; DOCUMENTED.
+- https://steamdb.info/sub/1385340/info/ — Void: Icarus, AppID 3042560, SteamDB package 1385340, DisableTradingCards=Yes; DOCUMENTED.
+
+Эти источники показывают, что одна Givee-раздача может содержать несколько возможных Steam-наград и общий тег события не гарантирует одинаковые свойства всех продуктов пула. Полный актуальный состав и остатки #1138 не установлены.
+
+## 8. Ограничения для случайного пула наград
+
+Для каждого кандидата reward pool нужно хранить отдельный AppID/источник/статус Steam Cards. Если состав не полон — UNKNOWN. Нельзя переносить флаг Trading Cards всего Givee event на каждый отдельный продукт.
