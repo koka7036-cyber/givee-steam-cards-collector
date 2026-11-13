@@ -1,0 +1,83 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv*/
+venv/
+env/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+private/
+
+# Local state, databases and logs
+data/
+runtime/
+state/
+*.sqlite
+*.sqlite3
+*.db
+*.log
+logs/
+
+# Browser state
+browser-profiles/
+browser_profiles/
+profiles/
+playwright/.auth/
+.auth/
+storage-state*.json
+state*.json
+cookies*.json
+cookies*.txt
+
+# Steam / MaFile / Vault
+*.maFile
+*.mafile
+*.mafile.encrypted
+maFiles/
+maFiles_removed/
+maFiles_backup/
+MaFileVault/
+vault/
+vault-backups/
+GiveeBackups/
+backups/
+
+# Temporary imports and exports
+exports/
+imports/
+staging/
+*.zip
+*.7z
+*.rar
+*.tmp
+*.temp
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Build and test artifacts
+test-results/
+artifacts/
+dist/
+build/
