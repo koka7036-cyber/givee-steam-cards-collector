@@ -909,3 +909,19 @@ https://steamcommunity.com/groups/gamescrapper
 8. URL получены от владельца вручную; никаких cookies, паролей, Steam Guard-кодов или токенов в репозиторий не добавлялось.
 
 Метка: USER_PROVIDED_URLS + OBSERVED AppDetails. Дата перепроверки: 13.11.2026.
+
+
+## 10.22. Оговорка по release metadata task-target игр
+
+При повторной проверке Steam Store в тот же день обнаружено расхождение между источниками дат/доступности:
+- AppDetails для AppID 4596170 вернул `release_date.date = Nov 7, 2026`, однако индексированная Steam Store страница в поиске указывает Nov 5, 2026, а прямой scrape страницы был ограничен Sign In/age-gate и не показал полные метаданные.
+- AppDetails для Cowgirl Milk Cafe (4529690) вернул `coming_soon=true` и дату Nov 13, 2026; индексированная страница Steam также показывала дату Nov 13, но одновременно текст о том, что игра ещё не доступна.
+- Для Island Sort Demo (#5426450) прямая страница в текущем scrape показывала тип demo и Released Nov 6, 2026.
+- Для NebulArena (#3634320) страница показывала Planned Release Date Nov 16, 2026 и недоступность.
+- Для Island Sort (#5329820) страница показывала Planned Release Date Nov 27, 2026 и недоступность.
+
+Поэтому release date/status не должен использоваться как жёсткий критерий для классификации Task Parser или принятия решения о выполнении задания. Сохранять исходное значение, provider, fetched_at и raw status; если источники противоречат друг другу — release state = UNKNOWN/CONFLICTING. AppID, name, type и полный categories массив из успешного AppDetails остаются отдельными полями с собственной оценкой достоверности.
+
+Это расхождение не меняет сопоставление URL → task rows в разделе 10.21 и не меняет категорию Steam Trading Cards: для всех пяти task-target AppID в успешных AppDetails категория id=29 отсутствует.
+
+Метка: OBSERVED_CONFLICT, 13.11.2026.
