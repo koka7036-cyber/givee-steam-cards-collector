@@ -1,22 +1,20 @@
 ---
-name: Feature request
-about: Propose a project capability
-title: "feature: "
-labels: enhancement
-assignees: ""
+name: Предложить возможность
+about: Описать новую функцию или улучшение
+title: "предложение: "
 ---
 
-## Problem
+## Какая проблема решается?
 
-## Expected behavior
+## Ожидаемое поведение
 
-## Scope
+## Предлагаемый объём
 
-## External service constraints
+## Ограничения внешних сервисов
 
-## Security considerations
+## Вопросы безопасности
 
-## Acceptance criteria
+## Критерии приёмки
 
 - [ ]
 - [ ]

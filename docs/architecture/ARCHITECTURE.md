@@ -1,53 +1,108 @@
-# Architecture — Givee Steam Cards Collector
+# Архитектура Givee Steam Cards Collector
 
-Статус: предварительная проектная архитектура. Не является доказанной реализацией.
+**Статус:** предварительная проектная архитектура. Компоненты не реализованы и не прошли испытания.
 
-## Слои
-- Discovery: Givee discovery → event analyzer → AppID resolver → Steam Cards checker → filter engine.
-- Processing: Task Parser → Capability Registry → Task Engine → handler → Givee verification → Reward Engine.
-- Accounts: Account Manager → Givee/Steam identity → isolated browser/session state → Vault object reference.
-- Persistence: SQLite operational state, audit и связи. Secrets — только в MaFile Vault.
-- Security: secret provider, CAPTCHA adapter, Vault, DPAPI maintenance, safe logging.
-- Operations: Backup Manager, Restore Manager, scheduler, monitoring, recovery.
+## 1. Основные подсистемы
 
-## Диаграмма
+### Обнаружение событий
+Givee Discovery → анализатор события → определение AppID → проверка Trading Cards → фильтрация.
+
+### Обработка заданий
+Анализатор заданий → реестр возможностей → механизм выполнения → обработчик → проверка Givee → получение награды.
+
+### Управление аккаунтами
+Менеджер аккаунтов → идентификаторы Givee/Steam → изолированное состояние браузера и сессий → ссылка на объект MaFile Vault.
+
+### Хранение состояния
+SQLite хранит операционное состояние, связи, результаты и аудит. Секреты находятся отдельно в MaFile Vault.
+
+### Безопасность
+Поставщик секретов, адаптер CAPTCHA, MaFile Vault, служебный ключ DPAPI, безопасное журналирование.
+
+### Эксплуатация
+Менеджер резервирования, восстановление, планировщик, мониторинг и обработка сбоев.
+
+## 2. Схема компонентов
+
 ~~~mermaid
 flowchart TD
-    U[User] --> A[Collector]
-    A --> D[Discovery]
-    D --> E[Event Analyzer]
-    E --> S[Steam AppID Resolver]
-    S --> C[Trading Cards Checker]
-    C --> F[Filter Engine]
-    F --> P[Task Parser]
-    P --> R[Capability Registry]
-    R --> T[Task Engine]
-    T --> H[Task Handlers]
-    H --> V[Givee Verification]
-    V --> W[Reward Engine]
-    A --> AC[Account Manager]
+    U[Пользователь] --> A[Приложение Collector]
+    A --> D[Обнаружение Givee]
+    D --> E[Анализ событий]
+    E --> S[Определение Steam AppID]
+    S --> C[Проверка Trading Cards]
+    C --> F[Фильтрация]
+    F --> P[Анализ заданий]
+    P --> R[Реестр возможностей]
+    R --> T[Механизм выполнения]
+    T --> H[Обработчики заданий]
+    H --> V[Проверка результата Givee]
+    V --> W[Модуль наград]
+    A --> AC[Менеджер аккаунтов]
     AC --> M[MaFile Vault]
-    M --> CR[Crypto Core]
-    M --> ST[Vault Storage]
-    ST --> BK[Backup and Restore]
-    A --> DB[SQLite State]
-    A --> LG[Safe Audit Logs]
+    M --> CR[Криптографическое ядро]
+    M --> ST[Хранилище Vault]
+    ST --> BK[Резервирование и восстановление]
+    A --> DB[Операционное состояние SQLite]
+    A --> LG[Безопасные журналы]
 ~~~
 
-## Принципы
-Одно назначение на компонент. Discovery не выполняет задачи. Parser не выполняет действия. Task Engine не объявляет SUCCESS без внешней проверки. Reward Engine отделён от Task Engine. Vault отделён от SQLite. Неизвестное обязательное действие останавливает flow. Browser stack выбирается после исследования Givee. Не создавать пустые модули заранее.
+## 3. Архитектурные принципы
 
-## SQLite
-Кандидат entities: accounts, events, event_accounts, tasks, task_attempts, rewards, verification_attempts, audit_log. Не хранить MaFile, tokens, cookies, master password или CAPTCHA key.
+- Один компонент — одна основная ответственность.
+- Обнаружение не выполняет задания.
+- Анализатор заданий не выполняет действия.
+- Механизм выполнения не объявляет SUCCESS без внешней проверки.
+- Получение награды отделено от выполнения заданий.
+- Vault отделён от SQLite.
+- Неизвестное обязательное действие останавливает процесс.
+- Браузерная технология выбирается после исследования Givee.
+- Не создавать заранее множество пустых модулей.
 
-## Idempotency
-event_id + account_id; event_id + account_id + task_id; event_id + account_id + reward_id. Неопределённый результат — read-before-retry.
+## 4. Операционная база данных
 
-## Runtime
-Исторически сообщалось Windows/Python 3.15.1, Git, VS Code. Проверить заново перед зависимостями. Browser/HTTP/database/test stack не выбран. Не добавлять CI до воспроизводимого runtime. Windows DPAPI tests требуют Windows runner.
+Предварительные сущности SQLite:
+- accounts;
+- events;
+- event_accounts;
+- tasks;
+- task_attempts;
+- rewards;
+- verification_attempts;
+- audit_log.
 
-## Recovery
-Перед external action сохранить намерение, проверить preconditions, выполнить, подтвердить внешний результат, сохранить outcome. После падения между action и persistence сначала проверить внешнее состояние.
+Запрещено хранить в SQLite MaFile, токены, cookies, мастер-пароль или CAPTCHA API key.
 
-## ADR
-Существенные решения оформляются в docs/architecture/adr. Никакое проектное решение не считается реализацией до теста.
+## 5. Защита от повторной обработки
+
+Ключи идемпотентности:
+- event_id + account_id;
+- event_id + account_id + task_id;
+- event_id + account_id + reward_id.
+
+При неопределённом результате сначала проверяется внешнее состояние, затем принимается решение о повторе.
+
+## 6. Обработка ошибок
+
+Ошибки классифицируются как временные, постоянные, ошибки авторизации, проверки данных, ограничения частоты, неподдерживаемые действия и необходимость участия пользователя. Повторы ограничены.
+
+## 7. Технологическая среда
+
+Исторически сообщалось об использовании Windows, Python 3.15.1, Git и VS Code. Перед выбором зависимостей состояние необходимо перепроверить.
+
+Браузерный движок, HTTP-клиент, драйвер базы данных и тестовый стек пока не выбраны. CI не добавлять до появления воспроизводимой среды. Тесты DPAPI требуют Windows runner.
+
+## 8. Восстановление после сбоя
+
+Перед внешним действием:
+1. сохранить намерение;
+2. проверить предварительные условия;
+3. выполнить действие;
+4. подтвердить внешний результат;
+5. сохранить итог.
+
+Если процесс завершился между внешним действием и записью результата, сначала проверить состояние внешнего сервиса. Не повторять действие вслепую.
+
+## 9. Архитектурные решения
+
+Существенные решения оформляются отдельными ADR в папке docs/architecture/adr. Ни одно проектное решение не считается реализованным до проверки.

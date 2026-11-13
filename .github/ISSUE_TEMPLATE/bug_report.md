@@ -1,29 +1,27 @@
 ---
-name: Bug report
-about: Report a reproducible problem
-title: "bug: "
-labels: bug
-assignees: ""
+name: Сообщить об ошибке
+about: Описать воспроизводимую проблему
+title: "ошибка: "
 ---
 
-## Component
+## Компонент
 
-## Expected behavior
+## Ожидаемое поведение
 
-## Actual behavior
+## Фактическое поведение
 
-## Reproduction steps
+## Шаги воспроизведения
 
 1.
 2.
 3.
 
-## Sanitized logs
-Не добавляй cookies, tokens, passwords, MaFile, browser profiles или CAPTCHA secrets.
+## Очищенные журналы
+Не прикладывай cookies, токены, пароли, MaFile, профили браузеров или ключи CAPTCHA.
 
-## Environment
-- OS:
-- Runtime:
-- Commit/PR:
+## Среда
+- ОС:
+- Версия среды выполнения:
+- Коммит или Pull Request:
 
-## Additional context
+## Дополнительные сведения

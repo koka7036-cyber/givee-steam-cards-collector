@@ -1,47 +1,47 @@
-# Acceptance Criteria
+# Критерии приёмки
 
-## Product
-- [ ] Promo and Raffle distinguished.
-- [ ] Event ID/URL normalized.
-- [ ] AppID matches actual game.
-- [ ] Cards status YES/NO/UNKNOWN.
-- [ ] Filter reason recorded.
-- [ ] Dynamic tasks parsed.
-- [ ] Unknown required task blocks reward.
-- [ ] SUCCESS requires external verification.
-- [ ] Reward claim idempotent.
-- [ ] State survives restart.
-- [ ] Logs contain no secrets.
+## Продукт
+- [ ] Promo и Raffle различаются.
+- [ ] ID и URL события нормализованы.
+- [ ] AppID соответствует фактической игре.
+- [ ] Наличие карточек имеет статус YES/NO/UNKNOWN.
+- [ ] Для решения фильтрации сохраняется причина.
+- [ ] Динамические задания анализируются.
+- [ ] Неизвестное обязательное задание блокирует получение награды.
+- [ ] SUCCESS устанавливается только после внешней проверки.
+- [ ] Получение награды защищено от повторного выполнения.
+- [ ] Состояние сохраняется после перезапуска.
+- [ ] Журналы не содержат секретов.
 
-## Account onboarding
-- [ ] Email confirmed.
-- [ ] Correct Steam identity linked.
-- [ ] Adult preference «Показывать».
-- [ ] Setting read-back verified.
-- [ ] READY gate enforced.
+## Подготовка аккаунта
+- [ ] Электронная почта подтверждена.
+- [ ] Привязан правильный Steam-аккаунт.
+- [ ] Настройка контента для взрослых установлена в «Показывать».
+- [ ] Значение настройки повторно прочитано и подтверждено.
+- [ ] Условие READY проверяется автоматически.
 
-## Vault
-- [ ] One MaFile imported.
-- [ ] Secrets encrypted at rest.
-- [ ] Wrong master password denied.
-- [ ] Account key isolation passes.
-- [ ] Guard/session paths tested as applicable.
-- [ ] Password rotation survives interruption.
-- [ ] Backup snapshot is consistent.
-- [ ] Restore test passes.
-- [ ] Tombstone retention prevents reactivation.
-- [ ] DPAPI loss fails closed.
+## MaFile Vault
+- [ ] Импортирован один тестовый MaFile.
+- [ ] Секреты зашифрованы при хранении.
+- [ ] Неправильный мастер-пароль отклоняется.
+- [ ] Разделение ключей аккаунтов проверено.
+- [ ] Guard и сохранённая сессия проверены в соответствующих сценариях.
+- [ ] Смена пароля выдерживает тесты прерывания.
+- [ ] Снимок резервной копии согласован.
+- [ ] Восстановление проверено.
+- [ ] Retention не позволяет вернуть удалённый аккаунт в рабочее состояние.
+- [ ] Потеря DPAPI-ключа приводит к безопасной остановке.
 
-## Multi-account
-- [ ] Cookies/profile/session isolated.
-- [ ] Same Steam account operations serialized.
-- [ ] Different accounts parallel within configured limit.
-- [ ] One account failure does not corrupt another.
+## Несколько аккаунтов
+- [ ] Cookies, профили и сессии изолированы.
+- [ ] Операции одного Steam-аккаунта сериализованы.
+- [ ] Разные аккаунты могут обрабатываться параллельно в пределах лимита.
+- [ ] Ошибка одного аккаунта не повреждает данные другого.
 
 ## GitHub
-- [ ] Meaningful changes use branch + PR.
-- [ ] Requirements docs updated.
-- [ ] Evidence/tests linked.
-- [ ] No secrets or real account fixtures committed.
+- [ ] Существенные изменения идут через отдельную ветку и Pull Request.
+- [ ] При изменении требований обновляется документация.
+- [ ] Тесты и подтверждения связаны с изменением.
+- [ ] Реальные секреты и данные аккаунтов не попадают в commits.
 
-Milestone complete only after evidence is reviewed and PR merged.
+Этап считается завершённым только после проверки подтверждений и слияния соответствующего Pull Request.

@@ -1,48 +1,122 @@
-# Test Plan
+# План тестирования
 
-Статус: план. Тесты ещё не реализованы и не запускались.
+**Статус:** сценарии определены; тесты ещё не реализованы и не запускались.
 
-## Unit
-- event normalization/duplicates;
-- AppID resolution and matching;
-- Cards YES/NO/UNKNOWN;
-- filters/reason codes;
-- task parser and required flags;
-- capability registry;
-- idempotency;
-- reward state transitions;
-- MaFile schema validation;
-- crypto wrong password/tampering/key separation/rotation;
-- transaction journal.
+## 1. Модульные тесты
 
-## Integration
-- Givee discovery;
-- Promo/Raffle parsing;
-- Steam AppID and Cards source;
-- Givee task verification;
-- account onboarding read-back;
-- NebulaAuth test export;
-- Steam Guard/session test path on a user-controlled test account;
-- CAPTCHA mock/provider timeout;
-- SQLite persistence;
-- backup/restore;
-- DPAPI CurrentUser on Windows.
+### Обнаружение и анализ событий
+- нормализация Promo и Raffle;
+- обнаружение дубликатов;
+- обработка отсутствующих полей;
+- неизвестный тип события;
+- устойчивость идентификатора события.
 
-## End-to-end
-- discovery to filtered candidate;
-- one Promo full cycle;
-- Raffle when flow understood;
-- unknown required task safe-stop;
-- verification delay;
-- repeat run without duplicate reward;
-- crash/restart;
-- no cross-account data leakage.
+### Steam и карточки
+- определение AppID;
+- соответствие AppID исходной игре;
+- неоднозначный результат поиска;
+- неизвестный AppID;
+- статусы карточек YES, NO и UNKNOWN.
 
-## Fault injection
-Wrong password, damaged envelope/ciphertext, wrong Vault ID, damaged index, missing DPAPI key, unavailable D:, disk full, interrupted snapshot/rotation, restore of old snapshot with tombstone.
+### Фильтры
+- проверка каждого критерия отдельно;
+- комбинации критериев;
+- объяснение выбора и пропуска.
 
-## Evidence
-Test ID, runtime, fixture version, expected/actual, PASS/FAIL/SKIPPED, sanitized evidence. No secrets in logs/artifacts.
+### Анализатор заданий и реестр возможностей
+- известное задание;
+- неизвестное задание;
+- обязательное и необязательное задание;
+- неверные параметры;
+- частичная поддержка;
+- необходимость участия пользователя.
 
-## CI
-GitHub Actions deferred until runtime and dependencies chosen. Windows DPAPI tests require Windows runner.
+### Механизм выполнения
+- задание уже выполнено;
+- SUCCESS только после проверки;
+- тайм-аут;
+- временная ошибка;
+- ограниченные повторы;
+- безопасная остановка.
+
+### Модуль наград
+- награда недоступна;
+- ожидание;
+- успешное получение;
+- неопределённый результат;
+- защита от повторного получения.
+
+### Аккаунты и подготовка
+- подтверждение email ожидается/выполнено;
+- неправильный SteamID;
+- неправильная настройка контента для взрослых;
+- проверка условия READY;
+- изоляция аккаунтов.
+
+### Vault
+- правильный и неправильный мастер-пароль;
+- шифрование и расшифрование;
+- подмена данных;
+- неправильный Vault ID;
+- разделение ключей;
+- смена мастер-пароля;
+- импорт дубликата;
+- повреждённый MaFile.
+
+## 2. Интеграционные тесты
+
+- обнаружение событий Givee;
+- разбор текущих Promo и Raffle;
+- проверка Steam AppID;
+- источник проверки Trading Cards;
+- проверка выполнения заданий Givee;
+- повторное чтение состояния настройки аккаунта;
+- тестовый экспорт NebulaAuth;
+- CAPTCHA mock и тайм-аут внешнего поставщика;
+- сохранение состояния SQLite;
+- резервирование и восстановление;
+- служебный процесс DPAPI CurrentUser в Windows.
+
+Живые тесты выполняются только на тестовом аккаунте, контролируемом пользователем, без обхода обязательных подтверждений.
+
+## 3. Сквозные тесты
+
+- обнаружение → фильтрованный кандидат;
+- полный цикл одной Promo;
+- отдельный цикл Raffle после изучения его правил;
+- неизвестное обязательное задание → безопасная остановка;
+- задержка проверки → ожидание и повторная проверка;
+- повторный запуск → отсутствие повторной награды;
+- аварийное завершение → восстановление;
+- отсутствие утечки данных между аккаунтами.
+
+## 4. Проверки устойчивости Vault
+
+- неверный пароль;
+- повреждённый конверт;
+- повреждённый зашифрованный объект;
+- неправильный Vault ID;
+- повреждённый служебный индекс;
+- потерянный DPAPI-ключ;
+- недоступный D:;
+- заполненный диск;
+- прерванный снимок;
+- прерванная смена пароля;
+- восстановление старого снимка с уже удалённым Object ID.
+
+## 5. Фиксация результатов
+
+Для каждого теста записываются:
+- ID теста;
+- версия среды;
+- версия тестовых данных;
+- ожидаемый результат;
+- фактический результат;
+- PASS/FAIL/SKIPPED;
+- очищенное подтверждение результата.
+
+Секреты запрещено включать в журналы и артефакты CI.
+
+## 6. GitHub Actions
+
+CI откладывается до выбора среды выполнения и зависимостей. Проверки DPAPI и специфичных для Windows файловых операций требуют Windows runner.

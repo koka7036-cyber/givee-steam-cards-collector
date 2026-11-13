@@ -1,22 +1,22 @@
-# ADR-0003: MaFile Vault Key Management
+# ADR-0003. Управление ключами MaFile Vault
 
-Статус: решения пользователя приняты; crypto implementation предварительная.
+**Статус:** пользовательские решения приняты; криптографическая реализация предварительная.
 
 ## Решения пользователя
-- один master password;
-- recovery key отсутствует;
-- пароль при каждом запуске;
-- auto-lock 15 минут;
+- один мастер-пароль;
+- восстановительного ключа нет;
+- пароль вводится при каждом запуске;
+- автоматическая блокировка через 15 минут;
 - закрытие Collector блокирует Vault;
-- Guard и sessions поддерживаются;
-- отдельные account objects;
-- DPAPI CurrentUser maintenance key разрешён;
-- служебный ключ не расшифровывает Vault или backups.
+- поддерживаются Guard и сохранённые сессии;
+- объекты аккаунтов разделены;
+- разрешён служебный ключ DPAPI CurrentUser;
+- служебный ключ не может расшифровать Vault или резервные копии.
 
 ## Проектная модель
-Master Password → Argon2id → KEK → encrypted VRK envelope → VRK → HKDF purpose separation → account DEKs → AES-256-GCM objects.
+Мастер-пароль → Argon2id → KEK → зашифрованный конверт VRK → VRK → разделение назначений через HKDF → ключи DEK аккаунтов → AES-256-GCM.
 
-Смена пароля переупаковывает VRK, не перешифровывает account payload.
+Смена пароля должна переупаковывать VRK, не перешифровывая содержимое объектов аккаунтов.
 
 ## Открытые вопросы
-Runtime/library compatibility, rotation при недоступном D:, crash recovery, nonce management, rollback protection, DPAPI loss.
+Совместимость библиотек со средой, ротация при недоступном D:, восстановление после сбоя, управление nonce, защита от отката и потеря DPAPI.

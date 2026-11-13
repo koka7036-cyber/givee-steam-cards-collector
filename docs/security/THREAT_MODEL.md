@@ -1,34 +1,78 @@
-# Threat Model
+# Модель угроз MaFile Vault и Collector
 
-## Assets
-Givee/Steam identity, MaFile, shared_secret, access_token, refresh_token, cookies, browser profiles, CAPTCHA API key, master password, VRK/DEK, DPAPI key, deletion ledger, backups, audit history.
+**Версия:** 1.0  
+**Статус:** предварительная модель угроз.
 
-## Trust boundaries
-1. GitHub — code/docs only.
-2. Collector runtime — доступ к account data по правилам приложения.
-3. Vault — encrypted secrets.
-4. DPAPI maintenance — service metadata only.
-5. Givee/Steam — external systems; state must be verified.
-6. D: — encrypted snapshots на том же физическом SSD.
+## 1. Защищаемые активы
 
-## Threats
-- Secret accidentally committed: .gitignore, PR review, sanitized fixtures.
-- Plaintext MaFile leak: minimal export, protected staging, no Git/chat/email.
-- Account mix-up: unique SteamID64, separate objects/sessions/profiles and locks.
-- Ciphertext tampering: AEAD, fail closed.
-- Lost master password: no recovery key; possible reimport only from accessible NebulaAuth original.
-- DPAPI key loss: stop maintenance; no automatic regeneration.
-- Same-user malware: DPAPI CurrentUser is not isolation from malware in same user context.
-- Ledger rollback: HMAC does not prevent restore of older valid Windows profile.
-- SSD failure: Vault and D: may fail together.
-- Partial rotation: transaction journal and PENDING.
-- Inconsistent snapshot: immutable revisions, generation index, pins and commit marker.
-- Unknown task: safe stop/NEEDS_USER_ACTION.
+- идентификаторы и состояние аккаунтов Givee и Steam;
+- MaFile;
+- shared_secret и материал Steam Guard;
+- access_token и refresh_token;
+- cookies и профили браузера;
+- CAPTCHA API key;
+- мастер-пароль;
+- ключи VRK и DEK;
+- служебный ключ DPAPI;
+- журнал окончательных удалений;
+- резервные копии;
+- история операций и аудита.
 
-## Residual risks
-- physical SSD cell erasure not guaranteed;
-- external copies outside Collector control;
-- CAPTCHA permission user-reported, not independently verified;
-- Givee/Steam behavior can change.
+## 2. Границы доверия
 
-При невозможности проверить integrity, identity или deletion state — остановиться, не создавать ключи и не активировать аккаунты автоматически.
+1. **GitHub:** только исходный код и документация, без реальных секретов.
+2. **Среда выполнения Collector:** получает доступ к данным аккаунта в пределах разрешённых операций.
+3. **MaFile Vault:** хранит секреты в зашифрованном виде.
+4. **Служба DPAPI:** обслуживает только служебные метаданные и не расшифровывает Vault.
+5. **Givee и Steam:** внешние системы; результаты действий необходимо проверять по фактическому состоянию.
+6. **Раздел D::** хранит зашифрованные снимки, но находится на том же физическом SSD.
+
+## 3. Основные угрозы и меры защиты
+
+### Случайная публикация секрета
+Меры: .gitignore, проверка изменений в Pull Request, только вымышленные тестовые данные, запрет секретов в журналах.
+
+### Утечка незашифрованного экспорта MaFile
+Меры: минимальный экспорт, защищённая временная область, запрет загрузки в GitHub/чат/почту, очистка временных файлов в пределах возможностей ОС.
+
+### Смешение аккаунтов
+Меры: уникальный SteamID64, отдельные объекты, сессии и профили, блокировки операций на аккаунт.
+
+### Подмена зашифрованных данных
+Меры: аутентифицированное шифрование и остановка при ошибке проверки.
+
+### Потеря мастер-пароля
+Меры: восстановительного ключа нет. Возможен только повторный импорт из NebulaAuth, если исходные данные всё ещё доступны. Обход мастер-пароля не предусматривается.
+
+### Потеря служебного DPAPI-ключа
+Меры: остановить обслуживание, не создавать новый ключ автоматически, провести ручную диагностику.
+
+### Вредоносный процесс от имени того же пользователя Windows
+DPAPI CurrentUser не является границей защиты от вредоносного процесса с теми же правами. Это ограничение фиксируется как остаточный риск.
+
+### Откат журнала удалений
+HMAC проверяет подлинность и целостность записи, но не предотвращает восстановление старой версии всего профиля Windows или системного состояния. Нужен отдельный доверенный источник состояния, если потребуется более сильная защита от отката.
+
+### Отказ SSD
+Vault и раздел D: могут быть потеряны одновременно. Отдельный раздел на том же SSD не является независимой резервной копией.
+
+### Неполный снимок
+Меры: неизменяемые ревизии, номер поколения, фиксация списка объектов, временная защита ревизий от удаления, временная папка и маркер завершения.
+
+### Прерванная смена пароля
+Меры: журнал транзакции, переходные Key Slots, состояние PENDING и проверка каждой резервной копии.
+
+### Изменение внешнего сервиса
+Меры: повторное исследование, явная регистрация возможностей, статусы UNKNOWN и NEEDS_USER_ACTION.
+
+## 4. Остаточные риски
+
+- физическое стирание ячеек SSD обычным удалением файлов не гарантируется;
+- внешние копии пользователя находятся вне контроля Collector;
+- разрешение Givee на CAPTCHA-сервис сообщено пользователем и независимо не подтверждено;
+- интерфейс и правила Givee/Steam могут измениться;
+- фактическая структура сессий NebulaAuth ещё не проверена на тестовом экспорте.
+
+## 5. Правила безопасной остановки
+
+Если система не может проверить целостность, идентификатор аккаунта, журнал удалений или состояние сессии, она должна остановиться, сохранить доступные данные и запросить ручную диагностику. Нельзя автоматически создавать новые ключи или активировать аккаунты.

@@ -7,13 +7,13 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Virtual environments
+# Виртуальные окружения
 .venv/
 .venv*/
 venv/
 env/
 
-# Environment and secrets
+# Переменные окружения и секреты
 .env
 .env.*
 !.env.example
@@ -25,7 +25,7 @@ secrets/
 credentials/
 private/
 
-# Local state, databases and logs
+# Локальные данные, базы и журналы
 data/
 runtime/
 state/
@@ -35,7 +35,7 @@ state/
 *.log
 logs/
 
-# Browser state
+# Профили браузеров и состояние авторизации
 browser-profiles/
 browser_profiles/
 profiles/
@@ -46,7 +46,7 @@ state*.json
 cookies*.json
 cookies*.txt
 
-# Steam / MaFile / Vault
+# Steam, MaFile и Vault
 *.maFile
 *.mafile
 *.mafile.encrypted
@@ -59,7 +59,7 @@ vault-backups/
 GiveeBackups/
 backups/
 
-# Temporary imports and exports
+# Временный импорт и экспорт
 exports/
 imports/
 staging/
@@ -69,14 +69,14 @@ staging/
 *.tmp
 *.temp
 
-# IDE / OS
+# Редакторы и операционная система
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 Desktop.ini
 
-# Build and test artifacts
+# Сборка и результаты тестов
 test-results/
 artifacts/
 dist/

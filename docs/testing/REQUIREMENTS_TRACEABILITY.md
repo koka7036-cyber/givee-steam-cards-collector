@@ -1,29 +1,29 @@
-# Requirements Traceability Matrix
+# Матрица связи требований и проверок
 
-Статус: базовая матрица; ссылки на код и тесты добавляются по мере реализации.
+**Статус:** базовая матрица. Ссылки на код и результаты тестов добавляются по мере реализации.
 
-| ID | Требование | Спецификация | Проверка | Статус |
+| ID | Требование | Документ | Проверка | Состояние |
 |---|---|---|---|---|
-| GSC-001 | Обнаружение Promo/Raffle | PRODUCT_SPEC §3-4 | discovery integration | Требует реализации |
-| GSC-002 | AppID match | PRODUCT_SPEC §5 | resolver tests | Требует исследования |
-| GSC-003 | Cards YES/NO/UNKNOWN | PRODUCT_SPEC §6 | cards checker tests | Требует исследования |
-| GSC-004 | Configurable filters | PRODUCT_SPEC §7 | filter unit tests | Требует реализации |
-| GSC-005 | Dynamic task parsing | PRODUCT_SPEC §8 | parser fixtures | Требует исследования |
-| GSC-006 | Unknown required task safe stop | PRODUCT_SPEC §9-10 | task engine tests | Требует реализации |
-| GSC-007 | Verify before SUCCESS | PRODUCT_SPEC §10-12 | integration tests | Требует исследования |
-| GSC-008 | Promo/Raffle reward separation | PRODUCT_SPEC §13 | reward integration | Требует исследования |
-| GSC-009 | Givee account onboarding | PRODUCT_SPEC §14 | onboarding E2E | Требует реализации |
-| GSC-010 | Adult preference Показывать | PRODUCT_SPEC §14 | setting read-back | Требует исследования |
-| GSC-011 | Account isolation | PRODUCT_SPEC §16 | isolation tests | Требует реализации |
-| VAULT-001 | Master password, no recovery key | MAFILE_VAULT_SPEC §7 | crypto tests | Требует реализации |
-| VAULT-002 | Per-account encrypted objects | MAFILE_VAULT_SPEC §8-9 | crypto/storage tests | Требует реализации |
-| VAULT-003 | Guard and session support | MAFILE_VAULT_SPEC §3 | test MaFile | Schema unknown |
-| VAULT-004 | DPAPI maintenance key | MAFILE_VAULT_SPEC §11 | Windows integration | Требует прототип |
-| VAULT-005 | Password rotation | MAFILE_VAULT_SPEC §10 | fault injection | Не доказано |
-| VAULT-006 | 30-day retention/tombstone | MAFILE_VAULT_SPEC §12-13 | restore/retention tests | Не доказано |
-| VAULT-007 | Daily 30 snapshots | MAFILE_VAULT_SPEC §14-16 | backup tests | Требует реализации |
-| VAULT-008 | Monthly restore test | MAFILE_VAULT_SPEC §17 | restore integration | Требует реализации |
-| GIT-001 | GitHub-only work process | ADR-0005 | PR workflow check | Принято |
-| GIT-002 | No secrets in repository | SECURITY.md | PR review/secret scan | Обязательное |
+| GSC-001 | Обнаружение Promo/Raffle | PRODUCT_SPEC, раздел 3 | Интеграционный тест обнаружения | Требует реализации |
+| GSC-002 | Соответствие AppID игре | PRODUCT_SPEC, раздел 4 | Тест определения AppID | Требует исследования |
+| GSC-003 | Карточки YES/NO/UNKNOWN | PRODUCT_SPEC, раздел 4 | Тест проверки карточек | Требует исследования |
+| GSC-004 | Настраиваемые фильтры | PRODUCT_SPEC, раздел 5 | Модульные тесты фильтров | Требует реализации |
+| GSC-005 | Динамический анализ заданий | PRODUCT_SPEC, раздел 6 | Набор тестовых заданий | Требует исследования |
+| GSC-006 | Остановка при неизвестном обязательном задании | PRODUCT_SPEC, раздел 7 | Тест механизма выполнения | Требует реализации |
+| GSC-007 | Проверка до SUCCESS | PRODUCT_SPEC, разделы 8–10 | Интеграционный тест Givee | Требует исследования |
+| GSC-008 | Раздельное получение Promo/Raffle | PRODUCT_SPEC, раздел 11 | Интеграционные тесты наград | Требует исследования |
+| GSC-009 | Подготовка Givee-аккаунта | PRODUCT_SPEC, раздел 12 | Сквозной тест подготовки | Требует реализации |
+| GSC-010 | Настройка «Показывать» | PRODUCT_SPEC, раздел 12 | Повторное чтение настройки | Требует исследования |
+| GSC-011 | Изоляция аккаунтов | PRODUCT_SPEC, раздел 14 | Межаккаунтные тесты | Требует реализации |
+| VAULT-001 | Мастер-пароль без recovery key | MAFILE_VAULT_SPEC, раздел 7 | Криптографические тесты | Требует реализации |
+| VAULT-002 | Отдельные зашифрованные объекты | MAFILE_VAULT_SPEC, разделы 6 и 8 | Тесты хранения и шифрования | Требует реализации |
+| VAULT-003 | Guard и сохранённые сессии | MAFILE_VAULT_SPEC, раздел 3 | Тестовый MaFile | Структура неизвестна |
+| VAULT-004 | Служебный ключ DPAPI | MAFILE_VAULT_SPEC, раздел 10 | Интеграционный тест Windows | Требует прототипа |
+| VAULT-005 | Смена мастер-пароля | MAFILE_VAULT_SPEC, раздел 9 | Тесты отказов и прерывания | Не доказано |
+| VAULT-006 | 30-дневный retention | MAFILE_VAULT_SPEC, раздел 13 | Тест удаления и восстановления | Не доказано |
+| VAULT-007 | Ежедневные снимки | MAFILE_VAULT_SPEC, раздел 14 | Тесты резервирования | Требует реализации |
+| VAULT-008 | Ежемесячное восстановление | MAFILE_VAULT_SPEC, раздел 15 | Интеграционный тест восстановления | Требует реализации |
+| GIT-001 | Работа только через GitHub | ADR-0005 | Проверка процесса PR | Принято |
+| GIT-002 | Отсутствие секретов в репозитории | SECURITY.md | Проверка PR и secret scanning | Обязательное |
 
-Правило: не помечать требование VERIFIED/COMPLETE без ссылки на проверяемый test result или evidence.
+Правило: не помечать требование как VERIFIED или COMPLETE без ссылки на проверяемый результат теста или подтверждение.
