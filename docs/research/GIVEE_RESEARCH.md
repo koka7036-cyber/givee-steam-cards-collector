@@ -1125,3 +1125,24 @@ Email confirmation и Steam Level 1+ остались без Givee Action ID: в
 4. Не добавлять обработчик и не выполнять Install game в рамках read-only исследования.
 
 Метки: OBSERVED_PUBLIC_HTML, DOCUMENTED_PAGE_INSTRUCTION, UNKNOWN_REWARD_CONFIRMATION. Дата: 14.11.2026.
+
+
+## 10.26. Публичная терминальная отметка завершённой Raffle #920 — 14.11.2026
+
+Публичная страница: https://givee.club/en/event/920.
+
+В полном извлечённом HTML страницы присутствует отдельный элемент `<div class="event-ended">Attention! This raffle has ended.</div>`. Заголовок и OpenGraph metadata идентифицируют страницу как Raffle с 2400 случайными Steam cdkeys (mixed reward pool из трёх игр). В видимой извлечённой области страницы не обнаружены:
+- список выбранных победителей;
+- индивидуальный статус регистрации конкретного Givee-аккаунта;
+- статус доставки/получения ключа;
+- финальная форма Register entry или CTA получения награды.
+
+Это свидетельствует только о публичном terminal event status `ENDED`. Оно не доказывает, что winners уже выбраны, конкретный пользователь выиграл или ключ был доставлен. HTML проверялся read-only; account/auth links не открывались, формы и кнопки не нажимались.
+
+### Следствие для модели
+
+- Добавить отдельное event-level поле `event_status = ACTIVE | ENDED | UNKNOWN`.
+- Не выводить `winner_selected`, `registered` или `reward_claimed` из `event_status=ENDED`.
+- Raffle #920 — архивный fixture статуса события, не fixture состава task instances: открытая страница не дала достоверного списка задач.
+
+Метки: OBSERVED_PUBLIC_HTML, EVENT_STATUS_ENDED, WINNER_STATUS_UNKNOWN, REWARD_DELIVERY_UNKNOWN. Дата: 14.11.2026.
