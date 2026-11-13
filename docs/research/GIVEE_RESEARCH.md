@@ -303,10 +303,14 @@ SteamDB: https://steamdb.info/app/5495900/communityitems/
 |---|---|---|---:|---:|---|
 | Stickman Killing Zombie #1508 | PROMO | Мгновенно, Get cdkey | 11 | 2792610 | YES |
 | Maze Art: Purple #1491 | PROMO | Мгновенно, Get cdkey | 9 | 1818810 | UNKNOWN |
+| MEMOLOGY: GOYDA #1486 | PROMO | Мгновенно, Get cdkey | 13 | 2629330 | YES |
+| A Game of Changes #1425 | PROMO | Мгновенно, Get cdkey | 8 | 467090 | YES |
 | Mossmingle #1510 | RAFFLE | Регистрация, затем выбор победителей | 9 | 5495900 | YES |
 | Sweetie Candy Maze #1513 | RAFFLE | Регистрация, затем выбор победителей | 10 | 4097890 | UNKNOWN |
+| Canada Clash #1504 | RAFFLE | Регистрация, затем выбор победителей | 10 | 3522760 | UNKNOWN |
+| Owl Skips #1511 | RAFFLE | Регистрация, затем выбор победителей | 10 | 5327880 | UNKNOWN |
 
-Число заданий и состав строк приведены для публичных страниц на дату исследования. Счётчики ключей, участников и таймеры изменяются.
+Число заданий и состав строк приведены для публичных страниц на дату исследования. Счётчики ключей, участников и таймеры изменяются. UNKNOWN не означает NO.
 
 ## 10.10. Публичный клиентский JavaScript и подтверждение задач
 
@@ -363,3 +367,121 @@ https://givee.club/ru/privacy-policy
 9. Без авторизованного состояния target URL и action ID остаются UNKNOWN; не заполнять их догадками.
 10. Ни один публичный frontend endpoint не считать стабильным backend API без подтверждения.
 
+
+
+## 10.13. Дополнительные Raffle с повторяющимися целями
+
+### Raffle #1504 — Canada Clash
+
+Страница: https://givee.club/en/event/1504
+
+Наблюдались:
+- Steam AppID награды 3522760;
+- 2500 Steam cdkeys;
+- CTA Register entry;
+- 10 строк: подтверждение email, Steam Level 1+, шесть Wishlist одной игры, Follow куратора и вступление в группу Universal Gamers;
+- требование сохранять задания выполненными до выбора победителей и сообщение о периодической проверке ботом Givee.
+
+SteamDB: https://steamdb.info/app/3522760/communityitems/
+
+Страница Givee не помечает Trading Cards; проверенная страница SteamDB не дала положительного подтверждения Community Trading Cards. Для Collector — UNKNOWN, не NO.
+
+Метка: OBSERVED, 13.11.2026.
+
+### Raffle #1511 — Owl Skips
+
+Страница: https://givee.club/en/event/1511
+
+Наблюдались:
+- Steam AppID награды 5327880;
+- 1500 Steam cdkeys;
+- CTA Register entry;
+- 10 строк: подтверждение email, Steam Level 1+, пять Wishlist, Follow игры, Follow куратора и вступление в группу Chef Antonio;
+- метаданные игры: Steam Achievements и более 90% положительных отзывов;
+- страница также содержит предупреждение о взрослых играх в заданиях или наградах и переключатель отображения взрослого контента.
+
+SteamDB: https://steamdb.info/app/5327880/communityitems/
+
+Положительное подтверждение Trading Cards в проверенной странице не обнаружено. Для Collector — UNKNOWN, не NO.
+
+Метка: OBSERVED, 13.11.2026.
+
+## 10.14. Дополнительные Promo с подтверждёнными Steam Trading Cards
+
+### Promo #1486 — MEMOLOGY: GOYDA
+
+Страница: https://givee.club/en/event/1486
+
+Наблюдались:
+- Steam AppID 2629330;
+- 6000 Steam cdkeys;
+- мгновенный CTA Get cdkey;
+- Givee явно указывает Steam Achievements, Steam Trading Cards и более 90% положительных отзывов;
+- 13 строк: подтверждение email, Steam Level 1+, две отдельные строки Steam demo 30 minutes, семь отдельных Wishlist, Follow куратора и вступление в группу MandaXgaming.
+
+SteamDB: https://steamdb.info/app/2629330/communityitems/
+
+Steam Trading Cards подтверждены в Community Items.
+
+Метка: OBSERVED, 13.11.2026. Steam Trading Cards: YES.
+
+### Promo #1425 — A Game of Changes
+
+Страница: https://givee.club/en/event/1425
+
+Наблюдались:
+- Steam AppID 467090;
+- 5000 Steam cdkeys;
+- мгновенный CTA Get cdkey;
+- Givee явно указывает Steam Achievements, +1 к Steam Library counter и Steam Trading Cards;
+- 8 строк: подтверждение email, Steam Level 1+, вступление в Discord, игра в указанную бесплатную игру 30 минут, две отдельные цели Follow куратора и две разные Steam-группы: The Fifth Save Slot и Sector Seven Screening Room.
+
+SteamDB: https://steamdb.info/app/467090/communityitems/
+
+Steam Trading Cards подтверждены в Community Items.
+
+Метка: OBSERVED, 13.11.2026. Steam Trading Cards: YES.
+
+## 10.15. Расширенная таксономия наблюдавшихся заданий и атрибутов
+
+### Типы строк заданий
+
+В восьми проверенных страницах обнаружены:
+- подтверждение email;
+- Steam profile level;
+- Steam Wishlist;
+- Follow Steam game;
+- Follow Steam curator;
+- Join Steam group;
+- вступление в Discord;
+- игра в бесплатную игру заданное время;
+- игра в Steam demo заданное время.
+
+Повторяющиеся строки включают:
+- несколько Wishlist в одном событии (до семи на #1486);
+- две одинаковые строки Play Steam demo 30 minutes на #1486;
+- повторные Follow curator и Join Group с разными именами;
+- комбинации Wishlist и Follow с разными целями.
+
+Эти данные усиливают требование хранить экземпляр задания отдельно от типа действия.
+
+### Атрибуты игры/награды, не являющиеся строками задач
+
+На карточках Givee отдельно наблюдались:
+- Steam Trading Cards;
+- Steam Achievements;
+- +1 Steam library counter;
+- пороги положительных отзывов (>70%, >80%, >90%);
+- AAA game;
+- Removed from Steam;
+- платформы Steam, Epic Games и GOG.
+
+Это метаданные события/игры, а не действия пользователя. Их следует хранить отдельно от списка task instances и использовать в настраиваемом Filter Engine.
+
+### Следствия
+
+1. Фильтр Steam Cards должен опираться на доказанный источник SteamDB/Steam, а не только на название или рекламный текст.
+2. Атрибуты Achievements, Library counter и Reviews не заменяют Trading Cards.
+3. Список задач может содержать несколько одинаковых действий с разными целями; количество строк нельзя сводить к количеству уникальных типов.
+4. Примеры #1486 и #1425 добавить в тестовые fixtures Task Parser.
+5. Примеры #1504 и #1511 добавить в fixtures для статуса Trading Cards UNKNOWN.

@@ -39,3 +39,6 @@
 | GSC-018 | Ожидание и повторная проверка Givee | GIVEE_RESEARCH, раздел 10.10 | Тест pending, timeout, повторного чтения и проверки результата | Клиентское поведение OBSERVED; backend UNKNOWN |
 | GSC-019 | Steam Cards YES/NO/UNKNOWN с источником доказательства | GIVEE_RESEARCH, разделы 10.6–10.9 | Fixtures AppID 2792610, 1818810, 5495900, 4097890 | YES для 2792610 и 5495900; UNKNOWN для 1818810 и 4097890 |
 | REF-001 | GiveawayCompanion как референс без обязательной runtime-зависимости | GIVEAWAY_COMPANION_REVIEW, раздел 8 | Проверка состава проекта и лицензионных уведомлений | Решение документировано; код не заимствован |
+
+| GSC-020 | Парсер расширенного набора типов заданий | GIVEE_RESEARCH, раздел 10.15 | Fixtures #1486 и #1425: Discord, timed F2P/demo, curator, groups | OBSERVED; требует реализации |
+| GSC-021 | Отделение метаданных игры от task instances | GIVEE_RESEARCH, раздел 10.15 | Тесты Steam Cards/Achievements/Reviews/Library counter как независимых полей | OBSERVED; требует реализации |
