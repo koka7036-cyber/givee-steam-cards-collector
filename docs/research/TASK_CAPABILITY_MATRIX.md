@@ -88,3 +88,12 @@ Collector должен хранить независимые статусы, н�
 - GiveawayCompanion review: [GIVEAWAY_COMPANION_REVIEW.md](GIVEAWAY_COMPANION_REVIEW.md), разделы 4, 6 и 10.
 
 Discord не включён в матрицу: по прямому решению владельца он полностью вне области обработки Collector.
+
+
+## 7. Единая модель и проверка на восьми событиях
+
+Каноническая структура event/task instance, каталог нормализованных типов, правила identity/deduplication, provenance и fixture validation вынесены в [TASK_DATA_MODEL.md](TASK_DATA_MODEL.md).
+
+Матрица #1508 остаётся детальным примером с подтверждёнными target locator. Полный cross-event состав заданий проверен на восьми уже исследованных страницах: #1508, #1491, #1486, #1425, #1510, #1513, #1504 и #1511. Таблица количества и повторений, включая raw rows и in-scope instances, находится в TASK_DATA_MODEL.md, раздел 8.
+
+Targets без доказательств остаются UNKNOWN. Action ID #1508 не переносятся на другие события. Requiredness не считается известной без явной отметки. Проверка модели пока ручная; автоматические unit tests появятся вместе с реализацией Parser.
