@@ -42,3 +42,5 @@
 
 | GSC-020 | Парсер расширенного набора типов заданий | GIVEE_RESEARCH, раздел 10.15 | Fixtures #1486 и #1425: Discord, timed F2P/demo, curator, groups | OBSERVED; требует реализации |
 | GSC-021 | Отделение метаданных игры от task instances | GIVEE_RESEARCH, раздел 10.15 | Тесты Steam Cards/Achievements/Reviews/Library counter как независимых полей | OBSERVED; требует реализации |
+
+| GSC-022 | Разделение CAPTCHA по назначению: AccountAuthenticationChallenge и EventFinalSubmissionChallenge | GIVEE_RESEARCH, раздел 10.16 | Fixtures HTML Promo #1486 и Raffle #1510; проверка разметки script/widget | OBSERVED на уровне клиентского HTML; серверная проверка UNKNOWN |
