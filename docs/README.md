@@ -15,7 +15,7 @@
 - [ADR-0004: Резервирование и сроки хранения](architecture/adr/ADR-0004-backup-retention.md).
 - [ADR-0005: Работа только через GitHub](architecture/adr/ADR-0005-github-only-workflow.md).
 - [ADR-0006: Выбор среды и CI отложен](architecture/adr/ADR-0006-runtime-and-ci-deferred.md).
-- [ADR-0007: Русский язык документации](architecture/adr/ADR-0007-documentation-language.md).
+- [ADR-0007: Русский язык документации](architecture/adr/ADR-0007-documentation-language.md).\n- [ADR-0008: Учёт конфиденциального разрешения личной автоматизации](architecture/adr/ADR-0008-confidential-support-scope.md).
 
 ## Исследования
 - [GIVEE_RESEARCH.md](research/GIVEE_RESEARCH.md) — наблюдения и неизвестные аспекты Givee.
