@@ -29,6 +29,7 @@
 |---|---|
 | event_id | ID события Givee |
 | event_type | PROMO, RAFFLE или UNKNOWN |
+| event_status | ACTIVE, ENDED или UNKNOWN — состояние события отдельно от результата награды |
 | event_url | URL события |
 | reward_mode | IMMEDIATE_KEY, ENTRY_AND_DRAW или UNKNOWN |
 | reward_items[] | одна или несколько возможных игр/наград |
@@ -54,6 +55,11 @@ Steam Trading Cards, Achievements, отзывы, Library counter и иные п�
 ### 2.1. Инструкции получения награды не являются Task Instances
 
 Страница может содержать отдельную инструкцию по активации/установке награды. Её нужно хранить в event-level `reward_instructions[]` и не добавлять в `tasks[]`, если она не оформлена как отдельная строка задания Givee. Наличие текста `Install game` само по себе не доказывает успешную выдачу, привязку игры к аккаунту или возможность автоматического нажатия Steam-кнопки. Для такой страницы `reward_mode` может оставаться `UNKNOWN` до подтверждения реального процесса.
+
+
+### 2.2. Состояние события не равно результату награды
+
+Публичная завершённая страница может показывать `event_status=ENDED`, не раскрывая выбор победителей, статус конкретного участника или доставку ключа. Не выводить `winner_selected` или `reward_claimed` из одного факта окончания события. Для отсутствующего подтверждения использовать UNKNOWN.
 
 ## 3. Каноническая запись Task Instance
 
@@ -258,3 +264,6 @@ Givee Action ID, Steam AppID, curator ID, group slug и внутренний ID 
 - [Исследование Givee](GIVEE_RESEARCH.md)
 - [Product Spec](../spec/PRODUCT_SPEC.md), разделы 6–11
 - [Матрица трассировки требований](../testing/REQUIREMENTS_TRACEABILITY.md)
+
+
+Примечание по дополнительному архивному примеру: Raffle #920 используется только как fixture для `event_status=ENDED`. Она не добавляется к восьми task-parser fixtures: извлечённая публичная страница не показывает список задач и не раскрывает winner/reward-delivery state.
