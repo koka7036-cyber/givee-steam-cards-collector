@@ -237,18 +237,22 @@ UNKNOWN не означает отсутствие карточек. В стро
 
 Число и состав заданий не фиксированы. Каждое событие анализируется отдельно.
 
-Модель задания:
-- task_id;
-- event_id;
-- type;
-- target;
+Каноническая модель задания и правила нормализации описаны в [TASK_DATA_MODEL.md](../research/TASK_DATA_MODEL.md).
+
+Ключевые поля task instance:
+- task_instance_id — внутренний ID отдельной строки Collector;
+- event_id — родительское событие;
+- ordinal — исходная позиция строки;
+- givee_action_id — отдельный nullable ID маршрута Givee, если он присутствует;
+- type / normalized_type;
+- target — структурированный locator с типом сущности;
 - parameters;
-- required;
-- source_description;
+- requiredness — REQUIRED / OPTIONAL / UNKNOWN;
+- source_description / raw_label;
 - verification_method;
 - status.
 
-Анализатор извлекает тип задания, цель, параметры, обязательность и исходное описание. Неизвестные задания отправляются на исследование.
+Внутренний task_instance_id, Givee Action ID и Steam AppID — разные идентификаторы. Повторяющиеся строки сохраняются как отдельные task instances. Неизвестный тип/target не удаляется и не получает автоматический обработчик.
 
 Анализатор не выполняет действия.
 
