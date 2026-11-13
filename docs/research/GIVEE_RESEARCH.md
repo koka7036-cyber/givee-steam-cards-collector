@@ -261,9 +261,9 @@ Target для конкретной демо-игры, группы и курат
 
 SteamDB: https://steamdb.info/app/1818810/communityitems/
 
-Отсутствие видимой метки карточек в Givee и отсутствие найденного положительного подтверждения в изученной странице SteamDB не считаются достаточным основанием для NO. Текущий статус для строгого фильтра Collector: UNKNOWN до более надёжной проверки.
+Публичный Steam Store AppDetails endpoint вернул success=true, имя игры Maze Art: Purple, соответствующий steam_appid=1818810 и полный массив categories без категории id=29 Steam Trading Cards. Статус для текущего ответа: NO. SteamDB также не показал положительного подтверждения карточек.
 
-Метка: OBSERVED, 13.11.2026. Steam Trading Cards: UNKNOWN.
+Метка: OBSERVED, 13.11.2026. Источник: Steam Store AppDetails + SteamDB. Steam Trading Cards: NO.
 
 ## 10.8. Raffle #1510 — Mossmingle
 
@@ -302,13 +302,13 @@ SteamDB: https://steamdb.info/app/5495900/communityitems/
 | Событие | Тип | Получение награды | Число публичных строк | AppID награды | Steam Trading Cards |
 |---|---|---|---:|---:|---|
 | Stickman Killing Zombie #1508 | PROMO | Мгновенно, Get cdkey | 11 | 2792610 | YES |
-| Maze Art: Purple #1491 | PROMO | Мгновенно, Get cdkey | 9 | 1818810 | UNKNOWN |
+| Maze Art: Purple #1491 | PROMO | Мгновенно, Get cdkey | 9 | 1818810 | NO |
 | MEMOLOGY: GOYDA #1486 | PROMO | Мгновенно, Get cdkey | 13 | 2629330 | YES |
 | A Game of Changes #1425 | PROMO | Мгновенно, Get cdkey | 8 | 467090 | YES |
 | Mossmingle #1510 | RAFFLE | Регистрация, затем выбор победителей | 9 | 5495900 | YES |
-| Sweetie Candy Maze #1513 | RAFFLE | Регистрация, затем выбор победителей | 10 | 4097890 | UNKNOWN |
-| Canada Clash #1504 | RAFFLE | Регистрация, затем выбор победителей | 10 | 3522760 | UNKNOWN |
-| Owl Skips #1511 | RAFFLE | Регистрация, затем выбор победителей | 10 | 5327880 | UNKNOWN |
+| Sweetie Candy Maze #1513 | RAFFLE | Регистрация, затем выбор победителей | 10 | 4097890 | NO |
+| Canada Clash #1504 | RAFFLE | Регистрация, затем выбор победителей | 10 | 3522760 | NO |
+| Owl Skips #1511 | RAFFLE | Регистрация, затем выбор победителей | 10 | 5327880 | NO |
 
 Число заданий и состав строк приведены для публичных страниц на дату исследования. Счётчики ключей, участников и таймеры изменяются. UNKNOWN не означает NO.
 
@@ -403,9 +403,9 @@ https://givee.club/ru/privacy-policy
 
 SteamDB: https://steamdb.info/app/3522760/communityitems/
 
-Страница Givee не помечает Trading Cards; проверенная страница SteamDB не дала положительного подтверждения Community Trading Cards. Для Collector — UNKNOWN, не NO.
+Публичный Steam Store AppDetails endpoint вернул success=true, data.steam_appid=3522760 и полный массив categories без категории id=29 Steam Trading Cards. Для текущего ответа — NO. SteamDB также не дал положительного подтверждения Community Trading Cards.
 
-Метка: OBSERVED, 13.11.2026.
+Метка: OBSERVED, 13.11.2026. Источник: Steam Store AppDetails + SteamDB. Steam Trading Cards: NO.
 
 ### Raffle #1511 — Owl Skips
 
@@ -421,9 +421,9 @@ SteamDB: https://steamdb.info/app/3522760/communityitems/
 
 SteamDB: https://steamdb.info/app/5327880/communityitems/
 
-Положительное подтверждение Trading Cards в проверенной странице не обнаружено. Для Collector — UNKNOWN, не NO.
+Публичный Steam Store AppDetails endpoint вернул success=true, data.steam_appid=5327880 и полный массив categories без категории id=29 Steam Trading Cards. Для текущего ответа — NO. SteamDB также не дал положительного подтверждения Community Trading Cards.
 
-Метка: OBSERVED, 13.11.2026.
+Метка: OBSERVED, 13.11.2026. Источник: Steam Store AppDetails + SteamDB. Steam Trading Cards: NO.
 
 ## 10.14. Дополнительные Promo с подтверждёнными Steam Trading Cards
 
@@ -499,11 +499,11 @@ Steam Trading Cards подтверждены в Community Items.
 
 ### Следствия
 
-1. Фильтр Steam Cards должен опираться на доказанный источник SteamDB/Steam, а не только на название или рекламный текст.
+1. Фильтр Steam Cards должен опираться на данные Steam Store AppDetails (категория id=29) с проверкой успешности, steam_appid и названия; SteamDB используется как независимый дополнительный источник.
 2. Атрибуты Achievements, Library counter и Reviews не заменяют Trading Cards.
 3. Список задач может содержать несколько одинаковых действий с разными целями; количество строк нельзя сводить к количеству уникальных типов.
 4. Примеры #1486 и #1425 добавить в тестовые fixtures Task Parser.
-5. Примеры #1504 и #1511 добавить в fixtures для статуса Trading Cards UNKNOWN.
+5. Примеры #1491, #1504, #1511 и #1513 добавить в fixtures для статуса Trading Cards NO на основании успешного Steam Store AppDetails ответа.
 
 ## 10.16. Разделение CAPTCHA-потоков по назначению (публичный HTML)
 
@@ -555,3 +555,53 @@ Steam Trading Cards подтверждены в Community Items.
 
 Это наблюдаемая логика клиентского JavaScript. Она не доказывает, что backend для одиночного задания никогда не возвращает pending, и не раскрывает, как сервер обрабатывает повторные запросы. Не следует переносить клиентские тайминги на все типы заданий Collector без отдельной модели возможностей.
 
+
+
+## 10.18. Проверка Steam Trading Cards через публичный Steam Store AppDetails
+
+Проверен публичный endpoint Steam Store:
+https://store.steampowered.com/api/appdetails?appids={appid}&cc=us&l=en
+
+Endpoint возвращает JSON-объект, ключом верхнего уровня является запрошенный AppID. При успешном ответе присутствуют success=true и data; в data могут присутствовать name, steam_appid и categories. В массиве categories признак Steam Trading Cards представлен как:
+- id: 29;
+- description: Steam Trading Cards.
+
+Это публичный storefront endpoint без ключа, но он не является официально документированным Steam Web API. Его контракт может измениться; ответ может быть неполным или ограниченным. Внешние технические справочники описывают его как undocumented/unofficial и указывают на возможные rate limits. Перед реализацией нужен отдельный адаптер, кэширование, ограничение частоты, обработка пустых/ошибочных ответов и fallback на независимый источник.
+
+### Правило решения
+
+- YES — только если success=true, data.steam_appid совпадает с запрошенным AppID, name соответствует ожидаемой игре, categories является массивом и содержит id=29 / Steam Trading Cards.
+- NO — только если те же проверки успешны, categories является полноценным массивом, но id=29 в нём отсутствует.
+- UNKNOWN — если success=false, ответ пустой/ошибочный, data отсутствует, categories не возвращён или имеет неверный тип, steam_appid не совпадает либо имя не соответствует ожидаемой игре.
+
+Отсутствие categories или сбой endpoint нельзя трактовать как NO.
+
+### Результаты для восьми событий
+
+| AppID | Игра | Ответ Steam Store | Категория 29 | Результат |
+|---:|---|---|---|---|
+| 2792610 | Stickman Killing Zombie | success=true, categories получен | Есть | YES |
+| 1818810 | Maze Art: Purple | success=true, categories получен | Нет | NO |
+| 2629330 | MEMOLOGY: GOYDA | success=true, categories получен | Есть | YES |
+| 467090 | A Game of Changes | success=true, categories получен | Есть | YES |
+| 5495900 | Mossmingle | success=true, categories получен | Есть | YES |
+| 4097890 | Sweetie Candy Maze: Pink Raspberry | success=true, categories получен | Нет | NO |
+| 3522760 | Canada Clash | success=true, categories получен | Нет | NO |
+| 5327880 | Owl Skips | success=true, categories получен | Нет | NO |
+
+Для AppID 2792610 первый запрос дал неполный результат через исследовательский инструмент; повторный прямой запрос вернул success=true и категорию 29. В коде Collector такие случаи должны переходить в UNKNOWN/retry, а не фиксировать NO.
+
+### Независимая сверка
+
+SteamDB Community Items использован как дополнительный источник и независимо подтвердил наличие карточек для положительных примеров:
+- https://steamdb.info/app/2792610/communityitems/
+- https://steamdb.info/app/5495900/communityitems/
+- https://steamdb.info/app/2629330/communityitems/
+- https://steamdb.info/app/467090/communityitems/
+
+Сведения об endpoint и его недокументированном статусе:
+- https://github-wiki-see.page/m/Revadike/InternalSteamWebAPI/wiki/Get-App-Details
+- https://jslth.github.io/steamr/reference/appdetails.html
+- https://bytetools.bytevancer.com/public-apis/games/steam-store-api
+
+Статус: OBSERVED по живым ответам Steam Store на 13.11.2026. Endpoint не считается гарантированно стабильным контрактом.
