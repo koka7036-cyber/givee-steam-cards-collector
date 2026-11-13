@@ -64,3 +64,5 @@
 | GSC-030 | Единая модель Task Instance и раздельные event reward/task targets | TASK_DATA_MODEL, разделы 2–7; PRODUCT_SPEC, раздел 6 | Fixture validation восьми Promo/Raffle: количества строк, повторения, Action ID vs AppID, неизвестные targets, requiredness UNKNOWN, event metadata отдельно от tasks | Модель описана и вручную сверена; автоматический Parser и unit tests ещё не реализованы |
 
 | GSC-031 | Отделение event-level reward instructions от task rows | TASK_DATA_MODEL, разделы 2 и 2.1; GIVEE_RESEARCH, раздел 10.25 | Fixture страницы The Descendant #1: Install game guide не создаёт Task Instance и не переводит reward state в CLAIMED | Публичный HTML исследован; фактическая Steam activation не проверялась |
+
+| GSC-032 | Разделение event ended, winner selection и reward delivery | TASK_DATA_MODEL, разделы 2 и 2.2; GIVEE_RESEARCH, раздел 10.26 | Fixture завершённой Raffle #920: event_status=ENDED не переводит winner/reward delivery в подтверждённое состояние | Публичный HTML подтверждает только окончание события; победители и доставка ключа UNKNOWN |
