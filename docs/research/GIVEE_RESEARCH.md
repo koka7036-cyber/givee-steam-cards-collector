@@ -1045,3 +1045,104 @@ Givee DOM selectors из userscript:
 Подробная карта методов: [GIVEAWAY_COMPANION_REVIEW.md, раздел 10](GIVEAWAY_COMPANION_REVIEW.md#10-дополнительный-разбор-steam-state-check-и-действий--13112026).
 
 Метка: OBSERVED_SOURCE_CODE, 13.11.2026.
+
+
+## 10.24. Сопоставление Givee Action ID с Steam targets Promo #1508 — 14.11.2026
+
+### 10.24.1. Осмотр авторизованного DOM
+
+Страница Promo #1508 была осмотрена через отдельный сохранённый браузерный профиль в режиме чтения. Видимый интерфейс подтверждал авторизованное состояние. На странице обнаружено 11 строк/блоков заданий; у восьми Steam-действий в href присутствовали маршруты /ru/action/go/{id}. Условия подтверждения email и Steam Level отображались без отдельного числового action ID.
+
+Ни один task link не открывался из страницы, кнопки не нажимались, проверки не запускались, формы не отправлялись, Steam-действия и получение награды не выполнялись. Из DOM фиксировались только отображаемый текст и идентификаторы/обычные ссылки действий; cookies, session identifiers, tokens и секреты не извлекались.
+
+### 10.24.2. Сопоставление action ID → Steam target
+
+| Тип задания | Givee Action ID | Givee route | Steam target |
+|---|---:|---|---|
+| F2P playtime 30 минут | 7236 | /ru/action/go/7236 | Raid of Lust: Match & Magic — AppID 4596170 |
+| Steam Demo playtime 30 минут | 7237 | /ru/action/go/7237 | Island Sort Demo — AppID 5426450 |
+| Wishlist, экземпляр 1 | 7243 | /ru/action/go/7243 | Cowgirl Milk Cafe — AppID 4529690 |
+| Follow Game | 7253 | /ru/action/go/7253 | Cowgirl Milk Cafe — AppID 4529690 |
+| Wishlist, экземпляр 2 | 7238 | /ru/action/go/7238 | NebulArena — AppID 3634320 |
+| Wishlist, экземпляр 3 | 7239 | /ru/action/go/7239 | Island Sort — AppID 5329820 |
+| Follow Curator | 7241 | /ru/action/go/7241 | Curator ID 46580216 — GameScrapper |
+| Join Steam Group | 7242 | /ru/action/go/7242 | Group slug gamescrapper — GameScrapper |
+
+Сопоставление использует два набора свидетельств:
+1. Action IDs и их порядок получены из href на авторизованной странице #1508.
+2. Steam target URL и их порядок ранее вручную переданы владельцем; соответствие типов и позиций совпадает (раздел 10.21).
+
+Поэтому ID маршрута — OBSERVED_DOM_ID, target — USER_PROVIDED_URL, связь между ними — ORDERED_CROSS_REFERENCE. Это не означает, что target извлечён из backend Givee или что внутренний payload /action/check/{id} известен.
+
+Email confirmation и Steam Level 1+ остались без Givee Action ID: в осмотренном DOM у них не было отдельного маршрута /action/go/{id}. Это не доказывает отсутствие серверной проверки или других внутренних механизмов.
+
+### 10.24.3. Проверка публичной доступности action route
+
+14.11.2026 выполнен только анонимный GET https://givee.club/ru/action/go/7236. Ответ завершился страницей входа https://givee.club/ru/account/auth; Steam target в публичном ответе не раскрылся. Эта единичная проверка подтверждает, что маршрут 7236 не даёт target без авторизации. Не проверялись и не вызываются POST /action/check/{id}, event-entry формы или другие изменяющие состояние endpoints.
+
+### 10.24.4. Ограничения и выводы
+
+- Givee Action ID и Steam AppID — разные идентификаторы; хранить их в разных полях.
+- Одинаковый AppID Cowgirl Milk Cafe используется в двух разных task instances: Wishlist (7243) и Follow Game (7253).
+- Три строки Wishlist должны храниться раздельно: 7243, 7238, 7239 с разными Steam targets.
+- ID и target mapping пока подтверждены только для Promo #1508; нельзя переносить их на другие события.
+- В DOM не было явных required/optional маркеров; обязательность строк — UNKNOWN.
+- Серверная проверка, payload, условия повторной проверки и финальный reward flow остаются UNKNOWN.
+- Discord не входит в область Collector; связанная строка/блок интерфейса не получает action handler или target mapping.
+
+Метки: OBSERVED_DOM_ID, USER_PROVIDED_URLS, ORDERED_CROSS_REFERENCE, UNKNOWN. Никаких действий над аккаунтом не выполнялось.
+
+
+## 10.25. Проверка отдельной инструкции Install game на The Descendant (#1) — 14.11.2026
+
+Публичная страница: https://givee.club/en/event/1.
+
+### Наблюдения страницы
+
+- Заголовок: The Descendant Steam giveaway.
+- AppID Steam store link: 351940.
+- В блоке Reward description показаны отдельные характеристики игры: Steam achievements, +1 к Steam library counter, Steam trading cards и over 80% positive reviews.
+- В отдельном блоке How to get a free Steam copy написано: если игры ещё нет, активировать её, чтобы собирать trading cards.
+- Далее отображается GIF-инструкция и два шага: нажать кнопку Install game; после этого игра будет связана с аккаунтом.
+- В полученном публичном HTML страницы не обнаружены task rows Givee, href `/action/go/{id}`, маркеры `/action/check/{id}`, финальная форма `event-form`, CTA `Get cdkey` или `Register entry`.
+- В HTML присутствуют общие ссылки Log in / Sign up и обычная ссылка на Steam Store. Кнопка Install game принадлежит изображённой инструкции Steam; сама интерактивная Steam-страница не открывалась и состояние аккаунта не менялось.
+
+### Классификация для Collector
+
+Это наблюдение не добавляет `STEAM_INSTALL_GAME` в каталог normalized task types. В текущем доказательстве Install game — отдельная event-level инструкция получения/активации награды, а не строка задания Givee. Её место — `reward_instructions[]`, отдельно от `tasks[]`.
+
+Нельзя делать вывод, что:
+- игра действительно была добавлена к аккаунту;
+- нажатие Install game безопасно или всегда доступно;
+- эта схема эквивалентна текущему Promo Get cdkey или Raffle Register entry;
+- сервер Givee подтверждает получение награды через этот шаг.
+
+### Значение для исследования
+
+1. Task Parser должен отличать task row от описательного текста, FAQ, reward instructions и embedded how-to media.
+2. Event model должен иметь отдельное поле `reward_instructions[]`.
+3. Для страницы #1 `reward_mode` не нормализуется в `IMMEDIATE_KEY` или `ENTRY_AND_DRAW` на основании только этого HTML; пока сохраняется `UNKNOWN` / `SPECIAL_ACTIVATION_GUIDE` как исследовательская пометка.
+4. Не добавлять обработчик и не выполнять Install game в рамках read-only исследования.
+
+Метки: OBSERVED_PUBLIC_HTML, DOCUMENTED_PAGE_INSTRUCTION, UNKNOWN_REWARD_CONFIRMATION. Дата: 14.11.2026.
+
+
+## 10.26. Публичная терминальная отметка завершённой Raffle #920 — 14.11.2026
+
+Публичная страница: https://givee.club/en/event/920.
+
+В полном извлечённом HTML страницы присутствует отдельный элемент `<div class="event-ended">Attention! This raffle has ended.</div>`. Заголовок и OpenGraph metadata идентифицируют страницу как Raffle с 2400 случайными Steam cdkeys (mixed reward pool из трёх игр). В видимой извлечённой области страницы не обнаружены:
+- список выбранных победителей;
+- индивидуальный статус регистрации конкретного Givee-аккаунта;
+- статус доставки/получения ключа;
+- финальная форма Register entry или CTA получения награды.
+
+Это свидетельствует только о публичном terminal event status `ENDED`. Оно не доказывает, что winners уже выбраны, конкретный пользователь выиграл или ключ был доставлен. HTML проверялся read-only; account/auth links не открывались, формы и кнопки не нажимались.
+
+### Следствие для модели
+
+- Добавить отдельное event-level поле `event_status = ACTIVE | ENDED | UNKNOWN`.
+- Не выводить `winner_selected`, `registered` или `reward_claimed` из `event_status=ENDED`.
+- Raffle #920 — архивный fixture статуса события, не fixture состава task instances: открытая страница не дала достоверного списка задач.
+
+Метки: OBSERVED_PUBLIC_HTML, EVENT_STATUS_ENDED, WINNER_STATUS_UNKNOWN, REWARD_DELIVERY_UNKNOWN. Дата: 14.11.2026.

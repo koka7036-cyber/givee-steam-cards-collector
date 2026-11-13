@@ -237,18 +237,22 @@ UNKNOWN не означает отсутствие карточек. В стро
 
 Число и состав заданий не фиксированы. Каждое событие анализируется отдельно.
 
-Модель задания:
-- task_id;
-- event_id;
-- type;
-- target;
+Каноническая модель задания и правила нормализации описаны в [TASK_DATA_MODEL.md](../research/TASK_DATA_MODEL.md).
+
+Ключевые поля task instance:
+- task_instance_id — внутренний ID отдельной строки Collector;
+- event_id — родительское событие;
+- ordinal — исходная позиция строки;
+- givee_action_id — отдельный nullable ID маршрута Givee, если он присутствует;
+- type / normalized_type;
+- target — структурированный locator с типом сущности;
 - parameters;
-- required;
-- source_description;
+- requiredness — REQUIRED / OPTIONAL / UNKNOWN;
+- source_description / raw_label;
 - verification_method;
 - status.
 
-Анализатор извлекает тип задания, цель, параметры, обязательность и исходное описание. Неизвестные задания отправляются на исследование.
+Внутренний task_instance_id, Givee Action ID и Steam AppID — разные идентификаторы. Повторяющиеся строки сохраняются как отдельные task instances. Неизвестный тип/target не удаляется и не получает автоматический обработчик.
 
 Анализатор не выполняет действия.
 
@@ -373,6 +377,9 @@ Promo и Raffle используют разные процедуры. По пу�
 - UNKNOWN.
 
 Получение награды должно быть идемпотентным. CLAIMED устанавливается только после подтверждения Givee.
+
+Инструкции получения/активации награды могут отображаться отдельно от списка заданий. Их следует сохранять как event-level `reward_instructions[]`, не превращать автоматически в Task Instance и не создавать обработчик только по наличию текста Install game. Пример публичной страницы The Descendant (#1) содержит отдельный Steam activation guide без обнаруженных Givee task rows или Promo/Raffle final form; фактический reward result остаётся UNKNOWN. Подробности: [GIVEE_RESEARCH.md, раздел 10.25](../research/GIVEE_RESEARCH.md#1025-проверка-отдельной-инструкции-install-game-на-the-descendant-1--14112026).
+
 
 ## 12. Подготовка Givee-аккаунта
 

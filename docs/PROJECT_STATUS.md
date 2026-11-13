@@ -118,6 +118,53 @@ Discord полностью исключён по прямому указанию
 
 Подробности: [TASK_CAPABILITY_MATRIX.md](research/TASK_CAPABILITY_MATRIX.md).
 
+## Связка Givee Action ID → Steam target для Promo #1508 — 14 ноября 2026 года
+
+В авторизованном DOM найдены восемь Givee Action ID. Они сопоставлены с ранее предоставленными владельцем Steam targets по последовательности строк:
+
+| Givee Action ID | Тип | Steam target |
+|---:|---|---|
+| 7236 | F2P playtime 30 минут | Raid of Lust: Match & Magic — AppID 4596170 |
+| 7237 | Demo playtime 30 минут | Island Sort Demo — AppID 5426450 |
+| 7243 | Wishlist | Cowgirl Milk Cafe — AppID 4529690 |
+| 7253 | Follow Game | Cowgirl Milk Cafe — AppID 4529690 |
+| 7238 | Wishlist | NebulArena — AppID 3634320 |
+| 7239 | Wishlist | Island Sort — AppID 5329820 |
+| 7241 | Follow Curator | Curator ID 46580216 |
+| 7242 | Join Steam Group | slug gamescrapper |
+
+Это сопоставление составлено из Action ID, наблюдавшихся в href авторизованной страницы, и URL целей, ранее переданных владельцем. Публичный GET /ru/action/go/7236 без авторизации завершился страницей входа и не раскрыл target. Payload серверной проверки и обязательность строк остаются неизвестными. Email и Steam Level не имеют обнаруженного action ID.
+
+Все task handlers Collector остаются NOT_IMPLEMENTED. Discord полностью исключён. Подробности и метки достоверности: [GIVEE_RESEARCH.md, раздел 10.24](research/GIVEE_RESEARCH.md#1024-сопоставление-givee-action-id-с-steam-targets-promo-1508--14112026) и [TASK_CAPABILITY_MATRIX.md](research/TASK_CAPABILITY_MATRIX.md).
+
+## Единая модель заданий Givee — 14 ноября 2026 года
+
+Создана [TASK_DATA_MODEL.md](research/TASK_DATA_MODEL.md): единая нейтральная модель Event / Task Instance / Target / Requiredness / Verification / Execution Outcome / Handler Capability. В Product Spec раздел 6 добавлена ссылка на каноническую модель; в матрице заданий добавлена cross-event проверка.
+
+Модель вручную проверена по восьми имеющимся событиям: Promo #1508/#1491/#1486/#1425 и Raffle #1510/#1513/#1504/#1511. Она покрывает подтверждённые типы и повторения (до семи Wishlist, повтор Demo playtime, несколько Curator/Group), строки без Action ID, разные цели и раздельный reward flow Promo/Raffle.
+
+Неизвестные targets, requiredness и серверная проверка не заполнялись догадками. Для Parser подготовлены критерии unit tests, но код Parser и автоматические тесты не созданы. Дополнительные раздачи пока не нужны: новые страницы открывать только для проверки конкретного пробела из TASK_DATA_MODEL.md, раздел 8.
+
+## Отделение reward instruction от task row — 14 ноября 2026 года
+
+Проверена публичная страница The Descendant (#1). `Install game` отображается как отдельная инструкция получения Steam-копии, а не как строка задания Givee; в HTML не обнаружены обычные task rows и финальная Promo/Raffle форма. В Task Model добавлено отдельное поле `reward_instructions[]`; новый task handler не создаётся. Фактическая активация/выдача не проверялась.
+
+## Статус Этапа 1 — 14 ноября 2026 года
+
+**READ-ONLY RESEARCH COMPLETE; END-TO-END VALIDATION PENDING.**
+
+Read-only исследование и единая модель заданий документированы. Модель вручную сверена на восьми существующих Promo/Raffle fixtures. The Descendant (#1) дополнительно показал отдельный тип event-level reward instruction (`Install game`), который не является task row.
+
+Этап 1 ещё не закрыт: нет фактического серверного ответа после проверки заданий и подтверждённого результата финальной Promo/Raffle операции. Для проверки нужен отдельный согласованный тест на одном событии/аккаунте. До согласования не отправлять task checks, финальные формы, CAPTCHA и не выполнять Steam actions/claim/register.
+
+Этап 2 (GiveawayCompanion review) завершён. Этап 3 (выбор стека) остаётся после закрытия Этапа 1 согласно исходному порядку roadmap.
+
+Подробный стоп-критерий и checklist: [IMPLEMENTATION_ROADMAP.md, Этап 1](roadmap/IMPLEMENTATION_ROADMAP.md).
+
+## Проверка публичной страницы завершённой Raffle — 14 ноября 2026 года
+
+Raffle #920 показывает явную отметку `This raffle has ended`. Это подтверждает только `event_status=ENDED`; публичная страница не раскрыла список победителей, индивидуальную регистрацию или доставку ключа. В модели эти состояния отделены друг от друга. Подробности: [GIVEE_RESEARCH.md, раздел 10.26](research/GIVEE_RESEARCH.md#1026-публичная-терминальная-отметка-завершённой-raffle-920--14112026).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
