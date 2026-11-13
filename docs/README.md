@@ -1,5 +1,8 @@
 # Навигация по документации проекта
 
+## Статус проекта
+- [PROJECT_STATUS.md](PROJECT_STATUS.md) — текущая стадия, ближайшие задачи и блокировки.
+
 ## Спецификации
 - [PRODUCT_SPEC.md](spec/PRODUCT_SPEC.md) — требования ко всему Collector.
 - [MAFILE_VAULT_SPEC.md](spec/MAFILE_VAULT_SPEC.md) — требования к защищённому хранилищу Steam-данных.
