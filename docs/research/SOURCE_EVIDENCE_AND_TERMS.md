@@ -97,3 +97,14 @@
 Инструкция интерпретирована как event-level reward instruction, а не Task Instance. Сам Steam Install game action не открывался и не нажимался; факт добавления игры к аккаунту и серверное подтверждение награды неизвестны.
 
 Метки: OBSERVED_PUBLIC_HTML, DOCUMENTED_PAGE_INSTRUCTION, UNKNOWN_REWARD_CONFIRMATION.
+
+
+## 10. Завершённая Raffle #920 — 14.11.2026
+
+Источник: https://givee.club/en/event/920 (анонимный публичный HTML scrape).
+
+В HTML наблюдался `<div class="event-ended">Attention! This raffle has ended.</div>`. В извлечённой видимой области не обнаружены winner list, индивидуальный registration status или reward delivery/claim confirmation. Не нажимались ссылки и не выполнялись account actions.
+
+Подтверждён только `event_status=ENDED`. Выбор победителей, участие конкретного аккаунта и доставка ключа остаются UNKNOWN.
+
+Метки: OBSERVED_PUBLIC_HTML, EVENT_STATUS_ENDED, WINNER_STATUS_UNKNOWN, REWARD_DELIVERY_UNKNOWN.
