@@ -137,6 +137,14 @@ Discord полностью исключён по прямому указанию
 
 Все task handlers Collector остаются NOT_IMPLEMENTED. Discord полностью исключён. Подробности и метки достоверности: [GIVEE_RESEARCH.md, раздел 10.24](research/GIVEE_RESEARCH.md#1024-сопоставление-givee-action-id-с-steam-targets-promo-1508--14112026) и [TASK_CAPABILITY_MATRIX.md](research/TASK_CAPABILITY_MATRIX.md).
 
+## Единая модель заданий Givee — 14 ноября 2026 года
+
+Создана [TASK_DATA_MODEL.md](research/TASK_DATA_MODEL.md): единая нейтральная модель Event / Task Instance / Target / Requiredness / Verification / Execution Outcome / Handler Capability. В Product Spec раздел 6 добавлена ссылка на каноническую модель; в матрице заданий добавлена cross-event проверка.
+
+Модель вручную проверена по восьми имеющимся событиям: Promo #1508/#1491/#1486/#1425 и Raffle #1510/#1513/#1504/#1511. Она покрывает подтверждённые типы и повторения (до семи Wishlist, повтор Demo playtime, несколько Curator/Group), строки без Action ID, разные цели и раздельный reward flow Promo/Raffle.
+
+Неизвестные targets, requiredness и серверная проверка не заполнялись догадками. Для Parser подготовлены критерии unit tests, но код Parser и автоматические тесты не созданы. Дополнительные раздачи пока не нужны: новые страницы открывать только для проверки конкретного пробела из TASK_DATA_MODEL.md, раздел 8.
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
