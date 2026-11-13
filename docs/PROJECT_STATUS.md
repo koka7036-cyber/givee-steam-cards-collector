@@ -92,6 +92,17 @@ Cowgirl Milk Cafe встречается дважды не как две Wishlis
 
 Discord полностью исключён по прямому указанию владельца: не связывать, не вступать, не проверять и не создавать Discord handlers. Подробности: [GIVEE_RESEARCH.md, раздел 10.21](research/GIVEE_RESEARCH.md#1021-цели-steam-из-авторизованной-раздачи-1508-ссылки-владельца).
 
+## Повторное исследование client-side verification и reward form — 13 ноября 2026 года
+
+- Публичный `event-actions.js` использует POST `/action/check/{action.id}` с объектом action, JSON-ответом и timeout 30 сек.; перед одиночной проверкой применяется `action.wait`.
+- GroupCheck обрабатывает `pending`, имеет лимит 300 сек. и не более `groupCount × 50` итераций.
+- Для Promo #1508/#1491 и Raffle #1510/#1513 проверен один и тот же тип финальной формы `event-form`, method POST, hidden field `actions` и hCaptcha widget; CTA различается по типу события.
+- Для входа/регистрации `main.js` использует отдельный reCAPTCHA v3-поток; не смешивать его с hCaptcha финальной формы события.
+- Анонимный HTML не раскрывает task-specific `data-action`; внутренние action IDs и payload остаются UNKNOWN.
+- Никакие POST-запросы проверки/получения награды не отправлялись. Discord по-прежнему полностью вне области Collector.
+
+Подробности: [GIVEE_RESEARCH.md, раздел 10.10](research/GIVEE_RESEARCH.md#1010-публичный-клиентский-javascript-и-подтверждение-задач).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
