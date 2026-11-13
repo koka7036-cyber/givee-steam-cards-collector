@@ -86,3 +86,14 @@
 Предел исследования: не нажимались кнопки и не открывались task links из авторизованной страницы; не отправлялись POST /action/check/{id} и event-entry формы; CAPTCHA не проходилась; Steam/Givee состояние аккаунта не изменялось. Секреты и session data не извлекались и не сохранялись.
 
 Метки: OBSERVED_DOM_ID, USER_PROVIDED_URLS, ORDERED_CROSS_REFERENCE, REVALIDATION_REQUIRED.
+
+
+## 9. Публичная инструкция The Descendant (#1) — 14.11.2026
+
+Источник: https://givee.club/en/event/1 (анонимный read-only HTML scrape).
+
+Страница содержит Reward description, Steam Store link для AppID 351940 и отдельный блок How to get a free Steam copy с GIF и текстом Install game. В полученном публичном HTML не обнаружены task rows Givee, маршруты `/action/go/{id}` / `/action/check/{id}`, event-form или CTA Promo/Raffle.
+
+Инструкция интерпретирована как event-level reward instruction, а не Task Instance. Сам Steam Install game action не открывался и не нажимался; факт добавления игры к аккаунту и серверное подтверждение награды неизвестны.
+
+Метки: OBSERVED_PUBLIC_HTML, DOCUMENTED_PAGE_INSTRUCTION, UNKNOWN_REWARD_CONFIRMATION.
