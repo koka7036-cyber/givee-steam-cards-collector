@@ -834,3 +834,78 @@ URL: https://givee.club/en/event/1513
 Можно получить конкретный URL, не выполняя действие: использовать в браузере команду "Копировать адрес ссылки" для нужной строки и передать только полученный URL. Не нажимать кнопки проверки/присоединения/подписки для целей исследования. Для дублирующихся Wishlist желательно записать URL каждой строки отдельно: одинаковые подписи не доказывают одинаковый target.
 
 Метка: USER_PROVIDED_SCREENSHOT / OBSERVED_VISUALLY. Требует сверки с DOM авторизованной страницы или копированием адресов ссылок.
+
+
+## 10.21. Авторизованные Steam target URL для Promo #1508 — данные владельца
+
+**Источник:** URL, вручную скопированные владельцем из ссылок заданий авторизованной страницы Givee #1508 и переданные в чат 13.11.2026.  
+**Метка:** USER_PROVIDED_URLS; метаданные Steam независимо перепроверены через публичный Steam Store AppDetails 13.11.2026. Ни одно задание не выполнялось и ни одна ссылка не открывалась через Steam account action.
+
+### 10.21.1. Сопоставление URL с видимыми строками заданий
+
+Порядок URL совпадает с последовательностью заданий на скриншоте, начиная с двух игровых активностей:
+
+| Позиция URL | Строка Givee | Steam URL | AppID | Подтверждённые метаданные |
+|---:|---|---|---:|---|
+| 1 | Поиграйте в эту F2P-игру 30 минут | https://store.steampowered.com/app/4596170/Raid_of_Lust_Match_Magic/ | 4596170 | Raid of Lust: Match & Magic; type=game; is_free=true; релиз 07.11.2026 |
+| 2 | Поиграйте в демку в Steam 30 минут | https://store.steampowered.com/app/5426450/Island_Sort_Demo/ | 5426450 | Island Sort Demo; type=demo; is_free=true; категория Game demo (id=10); релиз 06.11.2026 |
+| 3 | Добавьте игру в список желаемого Steam | https://store.steampowered.com/app/4529690/Cowgirl_Milk_Cafe/ | 4529690 | Cowgirl Milk Cafe; type=game; coming_soon=true; дата релиза 13.11.2026 |
+| 4 | Подпишитесь на игру в Steam | https://store.steampowered.com/app/4529690/Cowgirl_Milk_Cafe/ | 4529690 | Тот же target Cowgirl Milk Cafe; отдельное действие Follow Game |
+| 5 | Добавьте игру в список желаемого Steam | https://store.steampowered.com/app/3634320/NebulArena/ | 3634320 | NebulArena; type=game; coming_soon=true; дата релиза 16.11.2026 |
+| 6 | Добавьте игру в список желаемого Steam | https://store.steampowered.com/app/5329820/Island_Sort/ | 5329820 | Island Sort; type=game; coming_soon=true; дата релиза 27.11.2026 |
+| 7 | Подпишитесь на куратора в Steam | https://store.steampowered.com/curator/46580216/ | 46580216 | Публичная Steam Curator page: GameScrapper |
+| 8 | Вступите в группу "GameScrapper" в Steam | https://steamcommunity.com/groups/gamescrapper | gamescrapper | Публичная Steam Community group page: GameScrapper |
+
+Первые два URL соотносятся с двумя строками playtime; URL №3–6 — с четырьмя следующими строками действий. Две одинаковые ссылки Cowgirl Milk Cafe намеренно сохранены как два разных экземпляра задания: Wishlist и Follow Game. Их нельзя схлопывать в одну запись только из-за совпадающего AppID/URL.
+
+### 10.21.2. Результаты Steam Store AppDetails для task target AppID
+
+Повторно запрошен публичный endpoint:
+`https://store.steampowered.com/api/appdetails?appids={appid}&cc=us&l=en`
+
+Все пять ответов вернули:
+- `success=true`;
+- `data.steam_appid`, совпадающий с запрошенным AppID;
+- `data.name`, совпадающий с переданным target;
+- `data.categories` как массив.
+
+| AppID | Название | type | is_free | Release status | Steam Trading Cards id=29 |
+|---:|---|---|---|---|---|
+| 4596170 | Raid of Lust: Match & Magic | game | Да | Released 07.11.2026 | Нет |
+| 5426450 | Island Sort Demo | demo | Да | Released 06.11.2026 | Нет |
+| 4529690 | Cowgirl Milk Cafe | game | Нет | Coming soon, 13.11.2026 | Нет |
+| 3634320 | NebulArena | game | Нет | Coming soon, 16.11.2026 | Нет |
+| 5329820 | Island Sort | game | Нет | Coming soon, 27.11.2026 | Нет |
+
+У этих пяти task target игр категория `29 / Steam Trading Cards` отсутствует в успешных полных ответах AppDetails.
+
+**Важно:** это не противоречит фильтру проекта по Steam Trading Cards. Эти AppID — игры-цели отдельных заданий (playtime/demo/Wishlist/Follow), а не AppID игры-награды Promo #1508. Для самого события #1508 AppID награды остаётся 2792610 — Stickman Killing Zombie; его Steam Trading Cards подтверждены ранее отдельно. Нельзя подменять AppID награды AppID задания.
+
+Для принятия решения NO используется только успешный ответ с совпадающими AppID/name и полным categories массивом. При неполном ответе — UNKNOWN.
+
+### 10.21.3. Curator и группа GameScrapper
+
+Публичный Steam Curator URL:
+https://store.steampowered.com/curator/46580216/
+
+Публичная Steam Group URL:
+https://steamcommunity.com/groups/gamescrapper
+
+Публичные метаданные обеих страниц показывают название GameScrapper и один и тот же Steam avatar. Страница куратора имеет числовой ID 46580216; URL группы использует slug `gamescrapper`. Steam metadata extractor также вернул clan/curator ID 46580216 для группы, но для модели сохраняются оба исходных locator:
+- `curator_id = 46580216`;
+- `group_slug = gamescrapper`.
+
+Не объединять Follow Curator и Join Group в один тип действия, даже если обе ссылки ведут к сущности с названием GameScrapper.
+
+### 10.21.4. Практические следствия для Task Parser и fixtures
+
+1. Создавать отдельный task instance для каждой строки Givee.
+2. Для Wishlist Cowgirl Milk Cafe и Follow Cowgirl Milk Cafe использовать один AppID, но разные task type и task instance IDs.
+3. Сохранить отдельные Wishlist instances для NebulArena и Island Sort.
+4. Playtime для обычной F2P-игры и Playtime для Steam Demo — разные task types/parameters; AppID demo имеет `type=demo`, `is_free=true` и category id=10.
+5. Сохранять Steam locator как структурированные поля: `platform`, `resource_type`, `appid`, `store_url`, а для community — `curator_id` или `group_slug`.
+6. Не использовать только отображаемый текст как ключ дедупликации.
+7. Steam Cards metadata task-target игр хранить отдельно от метаданных игры-награды события.
+8. URL получены от владельца вручную; никаких cookies, паролей, Steam Guard-кодов или токенов в репозиторий не добавлялось.
+
+Метка: USER_PROVIDED_URLS + OBSERVED AppDetails. Дата перепроверки: 13.11.2026.
