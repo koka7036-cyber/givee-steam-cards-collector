@@ -1,7 +1,7 @@
 # Матрица возможностей заданий Givee
 
 **Статус:** исследовательская матрица; обработчики Collector не реализованы.  
-**Дата:** 13 ноября 2026 года.  
+**Дата:** 14 ноября 2026 года.  
 **Основной авторизованный пример:** Promo #1508 — Stickman Killing Zombie.
 
 ## 1. Как читать матрицу
@@ -18,18 +18,25 @@
 
 ## 2. Матрица Promo #1508
 
-| Тип задания | Target из #1508 | Что подтверждено внешними источниками | Что неизвестно | Статус Collector |
+| Тип задания | Givee Action ID | Target из #1508 | Что подтверждено внешними источниками | Что неизвестно | Статус Collector |
 |---|---|---|---|---|
-| Подтверждение email | Email аккаунта Givee | Строка присутствует на авторизованном скриншоте | Способ проверки, сроки, повторная отправка подтверждения и backend-ответ | NOT_IMPLEMENTED |
-| Steam Level минимум 1 | Steam-аккаунт | FAQ Givee требует публичный профиль и предупреждает о задержках обновления уровня; Steam availability может влиять на проверку | Точный источник Givee, пороговая серверная проверка, кэш и retry policy | NOT_IMPLEMENTED |
-| F2P playtime 30 минут | Raid of Lust: Match & Magic — AppID 4596170 | URL получен от владельца; Steam AppDetails подтверждает AppID, имя, type=game, is_free=true. FAQ Givee сообщает о задержках playtime и предлагает сверять Recent Activity | Как Givee считает минуты, период выборки, допустимые режимы игры, точный момент обновления и серверный ответ | NOT_IMPLEMENTED |
-| Steam Demo playtime 30 минут | Island Sort Demo — AppID 5426450 | URL получен от владельца; Steam AppDetails подтверждает AppID, type=demo и категорию Game demo | Использует ли Givee ту же логику playtime, что и для обычной игры; точная проверка и задержки demo | NOT_IMPLEMENTED |
-| Wishlist — экземпляр 1 | Cowgirl Milk Cafe — AppID 4529690 | URL получен от владельца; FAQ Givee говорит проверить наличие игры в Wishlist и публичность профиля. GiveawayCompanion читает `rgWishlist` и `rgOwnedApps` | Принимает ли Givee Owned вместо Wishlist; серверный источник и момент проверки | NOT_IMPLEMENTED |
-| Follow Game | Cowgirl Milk Cafe — AppID 4529690 | URL получен от владельца; GiveawayCompanion имеет отдельное состояние `rgFollowedApps` и отдельную функцию Follow Game | Совпадает ли серверная проверка Givee с наблюдением userscript; точный Givee action payload | NOT_IMPLEMENTED |
-| Wishlist — экземпляр 2 | NebulArena — AppID 3634320 | URL получен от владельца; AppDetails подтвердил AppID/name и полный categories массив | Принимает ли Givee Owned вместо Wishlist; серверный источник и момент проверки | NOT_IMPLEMENTED |
-| Wishlist — экземпляр 3 | Island Sort — AppID 5329820 | URL получен от владельца; AppDetails подтвердил AppID/name и полный categories массив | Принимает ли Givee Owned вместо Wishlist; серверный источник и момент проверки | NOT_IMPLEMENTED |
-| Follow Curator | Curator ID 46580216 | Числовой ID получен от владельца | Публичный display name не подтверждён; не найден проверенный обработчик этого действия в GiveawayCompanion; backend-проверка неизвестна | NOT_IMPLEMENTED |
-| Join Steam Group | Group slug `gamescrapper` | URL получен от владельца; GiveawayCompanion читает список групп, определяет статусы joined/approval и содержит отдельную логику Join Group | Серверная семантика Givee, обработка групп с approval, ограничения аккаунта и актуальность сторонних HTML-признаков | NOT_IMPLEMENTED |
+| Подтверждение email | — | Email аккаунта Givee | Строка присутствует в авторизованном DOM #1508; отдельный маршрут /action/go/{id} не обнаружен | Способ проверки, сроки, повторная отправка подтверждения и backend-ответ | NOT_IMPLEMENTED |
+| Steam Level минимум 1 | — | Steam-аккаунт | FAQ Givee требует публичный профиль и предупреждает о задержках обновления уровня; в DOM #1508 отдельный маршрут /action/go/{id} не обнаружен | Точный источник Givee, пороговая серверная проверка, кэш и retry policy | NOT_IMPLEMENTED |
+| F2P playtime 30 минут | 7236 | Raid of Lust: Match & Magic — AppID 4596170 | Action ID 7236 наблюдался в авторизованном DOM; target AppID подтверждён Steam AppDetails и сопоставлен по порядку URL владельца | Как Givee считает минуты, период выборки, допустимые режимы игры, точный момент обновления и серверный ответ | NOT_IMPLEMENTED |
+| Steam Demo playtime 30 минут | 7237 | Island Sort Demo — AppID 5426450 | Action ID 7237 наблюдался в авторизованном DOM; target AppID подтверждён Steam AppDetails и сопоставлен по порядку URL владельца | Использует ли Givee ту же логику playtime, что и для обычной игры; точная проверка и задержки demo | NOT_IMPLEMENTED |
+| Wishlist — экземпляр 1 | 7243 | Cowgirl Milk Cafe — AppID 4529690 | Action ID 7243 наблюдался в авторизованном DOM; target AppID подтверждён Steam AppDetails и сопоставлен по порядку URL владельца | Принимает ли Givee Owned вместо Wishlist; серверный источник и момент проверки | NOT_IMPLEMENTED |
+| Follow Game | 7253 | Cowgirl Milk Cafe — AppID 4529690 | Action ID 7253 наблюдался в авторизованном DOM; target AppID подтверждён Steam AppDetails и сопоставлен по порядку URL владельца | Совпадает ли серверная проверка Givee с наблюдением userscript; точный Givee action payload | NOT_IMPLEMENTED |
+| Wishlist — экземпляр 2 | 7238 | NebulArena — AppID 3634320 | Action ID 7238 наблюдался в авторизованном DOM; target AppID подтверждён Steam AppDetails и сопоставлен по порядку URL владельца | Принимает ли Givee Owned вместо Wishlist; серверный источник и момент проверки | NOT_IMPLEMENTED |
+| Wishlist — экземпляр 3 | 7239 | Island Sort — AppID 5329820 | Action ID 7239 наблюдался в авторизованном DOM; target AppID подтверждён Steam AppDetails и сопоставлен по порядку URL владельца | Принимает ли Givee Owned вместо Wishlist; серверный источник и момент проверки | NOT_IMPLEMENTED |
+| Follow Curator | 7241 | Curator ID 46580216 | Action ID 7241 наблюдался в авторизованном DOM; curator ID 46580216 получен из URL владельца | Публичный display name не подтверждён; не найден проверенный обработчик этого действия в GiveawayCompanion; backend-проверка неизвестна | NOT_IMPLEMENTED |
+| Join Steam Group | 7242 | Group slug gamescrapper | Action ID 7242 наблюдался в авторизованном DOM; group slug получен из URL владельца | Серверная семантика Givee, обработка групп с approval, ограничения аккаунта и актуальность сторонних HTML-признаков | NOT_IMPLEMENTED |
+
+
+### Основание для сопоставления Givee Action ID и target
+
+Action ID извлечены из href маршрутов /ru/action/go/{id} в авторизованном DOM Promo #1508 (read-only осмотр 14.11.2026). Steam targets сопоставлены с ними по порядку строк и списка Steam URL, который владелец ранее передал для этой раздачи (раздел GIVEE_RESEARCH.md, 10.21). Это составное свидетельство OBSERVED_DOM_ID + USER_PROVIDED_ORDERED_URLS, а не прямое чтение серверного payload Givee.
+
+Для контрольной проверки один анонимный GET по /ru/action/go/7236 завершился страницей входа /ru/account/auth; target не раскрылся. Поэтому нельзя утверждать, что любой action ID можно публично разрешить в Steam target. Обязательность строк также остаётся UNKNOWN: явных required/optional маркеров в осмотренном DOM не было.
 
 ## 3. Разделение Wishlist и Owned
 
