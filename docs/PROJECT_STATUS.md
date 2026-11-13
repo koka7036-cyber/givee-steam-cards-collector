@@ -76,6 +76,22 @@
 
 Повторная проверка выявила расхождение дат между AppDetails и индексированной страницей Steam для Raid of Lust: Match & Magic; Cowgirl Milk Cafe также показывает coming_soon/date рядом с сообщением о недоступности. Поэтому release status task-target игры не используется как жёсткий признак; при конфликте — UNKNOWN/CONFLICTING. Подробности в GIVEE_RESEARCH.md, раздел 10.22.
 
+## Steam targets авторизованного Promo #1508
+
+Владелец прислал ссылки в порядке строк Givee. Зафиксированы:
+- F2P 30 минут → Raid of Lust: Match & Magic (4596170);
+- Demo 30 минут → Island Sort Demo (5426450);
+- Wishlist → Cowgirl Milk Cafe (4529690);
+- Follow game → Cowgirl Milk Cafe (4529690);
+- Wishlist → NebulArena (3634320);
+- Wishlist → Island Sort (5329820);
+- Follow curator → curator ID 46580216;
+- Join Steam group → GameScrapper (gamescrapper).
+
+Cowgirl Milk Cafe встречается дважды не как две Wishlist-цели, а как Wishlist и Follow Game. Steam AppDetails проверен для пяти уникальных AppID. Все пять target games не имеют category id=29. Игра самой раздачи Stickman Killing Zombie (#1508, AppID 2792610) имеет Trading Cards; target AppID заданий нельзя использовать вместо AppID игры-награды при фильтрации.
+
+Discord полностью исключён по прямому указанию владельца: не связывать, не вступать, не проверять и не создавать Discord handlers. Подробности: [GIVEE_RESEARCH.md, раздел 10.21](research/GIVEE_RESEARCH.md#1021-цели-steam-из-авторизованной-раздачи-1508-ссылки-владельца).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.

@@ -40,7 +40,7 @@
 | GSC-019 | Steam Cards YES/NO/UNKNOWN с источником доказательства | GIVEE_RESEARCH, разделы 10.6–10.9 и 10.18 | Fixtures восьми AppID; Steam Store categories id=29 + SteamDB cross-check | YES: 2792610, 2629330, 467090, 5495900; NO: 1818810, 4097890, 3522760, 5327880; UNKNOWN при недостоверном ответе |
 | REF-001 | GiveawayCompanion как референс без обязательной runtime-зависимости | GIVEAWAY_COMPANION_REVIEW, раздел 8 | Проверка состава проекта и лицензионных уведомлений | Решение документировано; код не заимствован |
 
-| GSC-020 | Парсер расширенного набора типов заданий | GIVEE_RESEARCH, раздел 10.15 | Fixtures #1486 и #1425: Discord, timed F2P/demo, curator, groups | OBSERVED; требует реализации |
+| GSC-020 | Парсер расширенного набора типов заданий (без Discord) | GIVEE_RESEARCH, разделы 10.15 и 10.21 | Fixtures: timed F2P/demo, Wishlist, Follow game, curator, Steam groups | OBSERVED; Discord исключён из области Collector |
 | GSC-021 | Отделение метаданных игры от task instances | GIVEE_RESEARCH, раздел 10.15 | Тесты Steam Cards/Achievements/Reviews/Library counter как независимых полей | OBSERVED; требует реализации |
 
 | GSC-022 | Разделение CAPTCHA по назначению: AccountAuthenticationChallenge и EventFinalSubmissionChallenge | GIVEE_RESEARCH, раздел 10.16 | Fixtures HTML Promo #1486 и Raffle #1510; проверка разметки script/widget | OBSERVED на уровне клиентского HTML; серверная проверка UNKNOWN |
@@ -48,3 +48,7 @@
 | GSC-023 | Раздельная обработка одиночной и групповой проверки задач | GIVEE_RESEARCH, разделы 10.10 и 10.17 | Fixtures одиночного action и groupCheck: action.wait, pending polling, timeout, maxIterations, критическая ошибка | Клиентская логика OBSERVED; серверная семантика UNKNOWN |
 
 | GSC-024 | Steam Cards checker по Steam Store AppDetails | GIVEE_RESEARCH, раздел 10.18 | Тест success/category id=29, mismatch AppID/name, missing categories, timeout, rate limit и fallback | Источник исследован; checker не реализован |
+
+
+| GSC-025 | Сопоставление task instances с конкретными Steam targets Promo #1508 | GIVEE_RESEARCH, раздел 10.21 | Fixtures: Raid of Lust 4596170 (F2P), Island Sort Demo 5426450, Cowgirl Milk Cafe 4529690 (Wishlist + Follow), NebulArena 3634320, Island Sort 5329820, curator 46580216, group gamescrapper | Targets получены от владельца; AppDetails проверен; обработчики не реализованы |
+| GSC-026 | Полное исключение Discord из Collector | PRODUCT_SPEC, раздел 3.1; GIVEE_RESEARCH, разделы 10.20–10.21 | Проверка отсутствия Discord OAuth, linking, server membership и Discord task handlers | Решение владельца; не реализовывать |
