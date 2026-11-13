@@ -1091,3 +1091,37 @@ Email confirmation и Steam Level 1+ остались без Givee Action ID: в
 - Discord не входит в область Collector; связанная строка/блок интерфейса не получает action handler или target mapping.
 
 Метки: OBSERVED_DOM_ID, USER_PROVIDED_URLS, ORDERED_CROSS_REFERENCE, UNKNOWN. Никаких действий над аккаунтом не выполнялось.
+
+
+## 10.25. Проверка отдельной инструкции Install game на The Descendant (#1) — 14.11.2026
+
+Публичная страница: https://givee.club/en/event/1.
+
+### Наблюдения страницы
+
+- Заголовок: The Descendant Steam giveaway.
+- AppID Steam store link: 351940.
+- В блоке Reward description показаны отдельные характеристики игры: Steam achievements, +1 к Steam library counter, Steam trading cards и over 80% positive reviews.
+- В отдельном блоке How to get a free Steam copy написано: если игры ещё нет, активировать её, чтобы собирать trading cards.
+- Далее отображается GIF-инструкция и два шага: нажать кнопку Install game; после этого игра будет связана с аккаунтом.
+- В полученном публичном HTML страницы не обнаружены task rows Givee, href `/action/go/{id}`, маркеры `/action/check/{id}`, финальная форма `event-form`, CTA `Get cdkey` или `Register entry`.
+- В HTML присутствуют общие ссылки Log in / Sign up и обычная ссылка на Steam Store. Кнопка Install game принадлежит изображённой инструкции Steam; сама интерактивная Steam-страница не открывалась и состояние аккаунта не менялось.
+
+### Классификация для Collector
+
+Это наблюдение не добавляет `STEAM_INSTALL_GAME` в каталог normalized task types. В текущем доказательстве Install game — отдельная event-level инструкция получения/активации награды, а не строка задания Givee. Её место — `reward_instructions[]`, отдельно от `tasks[]`.
+
+Нельзя делать вывод, что:
+- игра действительно была добавлена к аккаунту;
+- нажатие Install game безопасно или всегда доступно;
+- эта схема эквивалентна текущему Promo Get cdkey или Raffle Register entry;
+- сервер Givee подтверждает получение награды через этот шаг.
+
+### Значение для исследования
+
+1. Task Parser должен отличать task row от описательного текста, FAQ, reward instructions и embedded how-to media.
+2. Event model должен иметь отдельное поле `reward_instructions[]`.
+3. Для страницы #1 `reward_mode` не нормализуется в `IMMEDIATE_KEY` или `ENTRY_AND_DRAW` на основании только этого HTML; пока сохраняется `UNKNOWN` / `SPECIAL_ACTIVATION_GUIDE` как исследовательская пометка.
+4. Не добавлять обработчик и не выполнять Install game в рамках read-only исследования.
+
+Метки: OBSERVED_PUBLIC_HTML, DOCUMENTED_PAGE_INSTRUCTION, UNKNOWN_REWARD_CONFIRMATION. Дата: 14.11.2026.
