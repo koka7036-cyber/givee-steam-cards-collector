@@ -118,6 +118,25 @@ Discord полностью исключён по прямому указанию
 
 Подробности: [TASK_CAPABILITY_MATRIX.md](research/TASK_CAPABILITY_MATRIX.md).
 
+## Связка Givee Action ID → Steam target для Promo #1508 — 14 ноября 2026 года
+
+В авторизованном DOM найдены восемь Givee Action ID. Они сопоставлены с ранее предоставленными владельцем Steam targets по последовательности строк:
+
+| Givee Action ID | Тип | Steam target |
+|---:|---|---|
+| 7236 | F2P playtime 30 минут | Raid of Lust: Match & Magic — AppID 4596170 |
+| 7237 | Demo playtime 30 минут | Island Sort Demo — AppID 5426450 |
+| 7243 | Wishlist | Cowgirl Milk Cafe — AppID 4529690 |
+| 7253 | Follow Game | Cowgirl Milk Cafe — AppID 4529690 |
+| 7238 | Wishlist | NebulArena — AppID 3634320 |
+| 7239 | Wishlist | Island Sort — AppID 5329820 |
+| 7241 | Follow Curator | Curator ID 46580216 |
+| 7242 | Join Steam Group | slug gamescrapper |
+
+Это сопоставление составлено из Action ID, наблюдавшихся в href авторизованной страницы, и URL целей, ранее переданных владельцем. Публичный GET /ru/action/go/7236 без авторизации завершился страницей входа и не раскрыл target. Payload серверной проверки и обязательность строк остаются неизвестными. Email и Steam Level не имеют обнаруженного action ID.
+
+Все task handlers Collector остаются NOT_IMPLEMENTED. Discord полностью исключён. Подробности и метки достоверности: [GIVEE_RESEARCH.md, раздел 10.24](research/GIVEE_RESEARCH.md#1024-сопоставление-givee-action-id-с-steam-targets-promo-1508--14112026) и [TASK_CAPABILITY_MATRIX.md](research/TASK_CAPABILITY_MATRIX.md).
+
 ## Текущие ограничения
 
 - Код приложения пока не создавался.
