@@ -59,3 +59,6 @@
 | GSC-028 | Разделение Steam state reader, Steam action и Givee task confirmation | GIVEAWAY_COMPANION_REVIEW, раздел 10; GIVEE_RESEARCH, раздел 10.23 | Fixtures: `rgWishlist`, `rgFollowedApps`, `rgOwnedApps`, Group joined/approval states, distinct operation response checks | Наблюдения стороннего source code; Collector handlers не реализованы, endpoints не считаются стабильным API |
 
 | GSC-029 | Исследовательская матрица типов заданий, targets и внешних свидетельств | TASK_CAPABILITY_MATRIX, разделы 1–6; GIVEE_RESEARCH, разделы 10.15, 10.21, 10.23 | Fixtures Promo #1508: Email, Steam Level, F2P/Demo Playtime, три Wishlist, Follow Game, Follow Curator, Steam Group; проверка раздельных Task instances и статуса NOT_IMPLEMENTED | Исследование документировано; task handlers и тесты Collector не реализованы |
+
+
+| GSC-030 | Единая модель Task Instance и раздельные event reward/task targets | TASK_DATA_MODEL, разделы 2–7; PRODUCT_SPEC, раздел 6 | Fixture validation восьми Promo/Raffle: количества строк, повторения, Action ID vs AppID, неизвестные targets, requiredness UNKNOWN, event metadata отдельно от tasks | Модель описана и вручную сверена; автоматический Parser и unit tests ещё не реализованы |
