@@ -115,3 +115,70 @@ README заявляет для givee.club:
 - Givee #1491: https://givee.club/en/event/1491
 - Givee #1510: https://givee.club/en/event/1510
 - Givee #1513: https://givee.club/en/event/1513
+
+## 10. Дополнительный разбор Steam state-check и действий — 13.11.2026
+
+**Источник:** текущий публичный `master/GiveawayCompanion.user.js`, версия 1.9.2, SHA файла `98c89b7bfefe15d60f11f38137bc3f8ebcf51980`. Анализ выполнен чтением исходника; userscript не запускался, запросы к Steam не отправлялись.
+
+### 10.1. Обнаружение задач на Givee
+
+В конфигурации Givee используются DOM-селекторы:
+
+- группа: `.event-actions tr:has(.fa-steam-symbol) .event-action-label a:not([href*="#"])`;
+- Wishlist: строки `.fa-plus-circle`, включая вариант, где AppID берётся из `data-steam-wishlist-appid`;
+- Follow Game: строки `.fa-heart`;
+- подтверждение строки: `.event-action-buttons .glyphicon-refresh`;
+- признак авторизованной страницы для активации интеграции: ссылка `a[href*="logout"]`.
+
+Скрипт получает Steam targets из отображаемых строк Givee, но подтверждение задания остаётся отдельным действием: он нажимает найденную кнопку строки и ждёт исчезновения индикатора проверки. Это клиентская логика userscript, а не доказательство серверного результата Givee.
+
+### 10.2. Первоначальная загрузка состояния Steam
+
+В `steam.init()` исходник:
+1. выполняет GET `https://steamcommunity.com/my/groups`;
+2. проверяет HTTP 200 и факт перенаправления на login;
+3. извлекает список групп из страницы;
+4. читает Steam profile/miniprofile ID и наличие session state (само значение не сохраняется в нашем исследовании);
+5. запрашивает `https://store.steampowered.com/dynamicstore/userdata/?v=275&id={user_id}&t={timestamp}`;
+6. разбирает три массива userdata: `rgWishlist`, `rgFollowedApps`, `rgOwnedApps`.
+
+State checks в userscript:
+- `isJoinedGroup(group)`: поиск нормализованного group slug в загруженном списке;
+- `isAppWishlisted(appId)`: проверяет `rgWishlist` **или** `rgOwnedApps`;
+- `isAppFollowed(appId)`: проверяет `rgFollowedApps`.
+
+**Важное отличие:** GiveawayCompanion считает принадлежащую аккаунту игру уже выполненным состоянием для своей кнопки Wishlist. Это решение конкретного userscript; оно не доказывает, что проверка Givee трактует Owned как Wishlist.
+
+### 10.3. Обнаруженные Steam operation endpoints в исходнике
+
+| Действие | Endpoint из исходника | Метод | Проверка результата внутри userscript |
+|---|---|---|---|
+| Вступить в группу | `https://steamcommunity.com/groups/{group}` | POST | После ответа повторно разбирается страница группы; ожидаемый статус `joined` |
+| Добавить в Wishlist | `https://store.steampowered.com/api/addtowishlist` | POST | HTTP 200 и JSON `success === true` |
+| Follow Game | `https://store.steampowered.com/explore/followgame/` | POST | HTTP 200 и тело ответа равно строке `true` |
+| Проверить группу | `https://steamcommunity.com/groups/{group}` | GET | Различает joined, not_joined, approval, not_logged, not_found |
+
+Для этих операций userscript получает session state из HTML страницы Steam и передаёт его в собственные запросы. Само значение session ID, cookies или какие-либо реальные данные аккаунта в документацию не записываются.
+
+### 10.4. Группы: важные статусы
+
+При разборе HTML группы скрипт различает:
+- `joined` — обнаружена ссылка `ConfirmLeaveGroup`;
+- `approval` — обнаружена ссылка `ConfirmCancelJoinRequest`, то есть ожидается одобрение;
+- `not_joined`;
+- `not_logged`;
+- `not_found`;
+- `wrong_page`.
+
+После POST для Join Group скрипт повторно разбирает HTML ответа и помечает действие успешным только при статусе `joined`. Это полезный пример проверки состояния после действия, но не подтверждённый контракт Steam API и не гарантия, что любой тип группы проверяется одинаково.
+
+### 10.5. Ограничения и решение для Collector
+
+- Это внутренние endpoints, найденные в стороннем userscript; они не представлены в исследовании как официально документированный и гарантированно стабильный Steam API.
+- Код использует cross-origin userscript requests и авторизованную Steam-сессию.
+- Наличие endpoint в стороннем коде не подтверждает актуальную доступность, ограничения частоты, региональные условия или серверную семантику ответа на дату реализации.
+- GiveawayCompanion не проверяет весь жизненный цикл Givee и не знает, что именно Givee примет в качестве подтверждения каждой строки.
+- Код не копируется и не становится runtime-зависимостью Collector.
+- Не реализовывать массовое выполнение этих POST-запросов на основании одного только этого исследования. Перед выбором обработчика нужны отдельные критерии разрешённого сценария, проверка уже существующего состояния и подтверждение результата.
+
+**Вывод:** исследование уточнило потенциальную модель Steam state reader и разделение `target action` / `Givee task confirmation`. Оно не является решением по стеку и не переводит Steam handlers в SUPPORTED.
