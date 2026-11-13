@@ -60,3 +60,16 @@
 - Steam Subscriber Agreement: https://store.steampowered.com/agreement/?l=english — публичная формулировка раздела 4.C и исключение expressly permitted в контексте раздела 4.B.
 
 Эти публичные источники не содержат конфиденциальную переписку владельца.
+
+## 7. Публичные клиентские источники Givee — проверка 13.11.2026
+
+Прочитаны без входа в аккаунт и без отправки запросов:
+
+- `https://givee.club/assets/user/js/event-actions.js?3110251215` — обработчики одиночной и групповой проверки, публичные клиентские маршруты и сбор массива `data-result`.
+- `https://givee.club/assets/user/js/main.js?timestamp=1205242052` — AJAX-обработчик форм входа/регистрации и отдельный reCAPTCHA v3 поток.
+- `https://givee.club/ru/event/1508` — Promo #1508, форма `/ru/event/enter/1508`, CTA «Получить ключ».
+- `https://givee.club/en/event/1491` — Promo #1491, форма `/en/event/enter/1491`, CTA Get cdkey.
+- `https://givee.club/en/event/1510` — Raffle #1510, форма `/en/event/enter/1510`, CTA Register entry.
+- `https://givee.club/en/event/1513` — Raffle #1513, форма `/en/event/enter/1513`, CTA Register entry.
+
+Наблюдаемая client-side форма использует скрытое поле `actions` и hCaptcha widget. Серверная обработка этих полей не исследована. Никакие формы или action-check endpoints не отправлялись.
