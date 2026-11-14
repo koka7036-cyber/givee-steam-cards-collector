@@ -182,3 +182,36 @@ State checks в userscript:
 - Не реализовывать массовое выполнение этих POST-запросов на основании одного только этого исследования. Перед выбором обработчика нужны отдельные критерии разрешённого сценария, проверка уже существующего состояния и подтверждение результата.
 
 **Вывод:** исследование уточнило потенциальную модель Steam state reader и разделение `target action` / `Givee task confirmation`. Оно не является решением по стеку и не переводит Steam handlers в SUPPORTED.
+
+
+## 11. Финальная повторная проверка репозитория — 14.11.2026
+
+Проверка выполнена повторно через GitHub. Репозиторий longnull/GiveawayCompanion остаётся публичным, не архивированным, основная ветка — master. Текущий CHANGELOG.md содержит v1.9.2 (2026-11-13); изменение v1.9.2 относится к домену Freeanywhere и не добавляет новой функциональности Givee. Последнее явно Givee-специфичное изменение в changelog — v1.7.4 от 20.04.2024: добавлена поддержка Follow a game.
+
+README по-прежнему заявляет для givee.club четыре группы возможностей: подтверждение задач, Steam Group, Steam Wishlist и Follow Game. Новых заявленных Givee-возможностей в текущем README не обнаружено.
+
+### Решение Stage 2
+
+Stage 2 считается ЗАВЕРШЁННЫМ как исследование стороннего решения.
+
+Подтверждено:
+- лицензия MIT;
+- актуальная публичная версия 1.9.2;
+- Givee-specific support ограничена confirm/group/wishlist/follow game;
+- Steam state checks и operation endpoints изучены как технический reference;
+- отсутствуют обработчики CAPTCHA, Discord, curator follow, playtime, demo playtime, Promo reward и Raffle lifecycle;
+- код не является официальным Givee/Steam API и не становится runtime-зависимостью Collector;
+- актуальность старых Givee selectors после 2024 года не гарантируется.
+
+Ограничение: исследование GiveawayCompanion не подтверждает серверный контракт Givee и не переводит какие-либо Collector handlers в SUPPORTED.
+
+### Решение по заимствованию кода
+
+В MVP код GiveawayCompanion не копируем. Используем только документированные идеи и наблюдения. Если в будущем потребуется заимствование отдельного фрагмента, перед этим фиксируем commit, источник, лицензионные условия MIT и границы заимствования.
+
+### Источники повторной проверки
+
+- https://github.com/longnull/GiveawayCompanion
+- https://github.com/longnull/GiveawayCompanion/blob/master/CHANGELOG.md
+- https://github.com/longnull/GiveawayCompanion/blob/master/LICENSE
+- https://github.com/longnull/GiveawayCompanion/blob/master/GiveawayCompanion.user.js
