@@ -74,6 +74,7 @@ class GiveeClient:
         """Read public event links from the current Givee page."""
         page = self._require_page()
         links = page.locator('a[href*="/event/"]')
+        await links.first.wait_for(state="attached", timeout=30_000)
         result: list[GiveeEvent] = []
         seen: set[str] = set()
 
