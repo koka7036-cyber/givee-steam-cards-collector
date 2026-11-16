@@ -1,11 +1,14 @@
-import pytest
+import asyncio
 from playwright.async_api import async_playwright
 
 from givee_collector.givee_client import GiveeClient
 
 
-@pytest.mark.asyncio
-async def test_givee_public_read_only_cycle() -> None:
+def test_givee_public_read_only_cycle() -> None:
+    asyncio.run(_test_givee_public_read_only_cycle())
+
+
+async def _test_givee_public_read_only_cycle() -> None:
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch()
         client = GiveeClient(browser)
