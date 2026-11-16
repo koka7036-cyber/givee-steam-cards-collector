@@ -110,16 +110,20 @@ class GiveeEventAnalyzer:
 
     @staticmethod
     def _extract_game_title(page_title: str, body: str) -> str | None:
-        match = re.match(r"\d[\d,]*x\s+(.+?)\s+Steam cdkeys(?:\s+raffle)?$", page_title)
-        if match:
-            return match.group(1).strip()
+        title_match = re.match(
+            r"\d[\d,]*x\s+(.+?)\s+-\s+Free Steam cd keys(?:\s+raffle)?$",
+            page_title,
+            re.IGNORECASE,
+        )
+        if title_match:
+            return title_match.group(1).strip()
 
-        match = re.search(
-            r'for\s+"([^"]+)"(?:\s+\(this game|\s+game|\s+right now)',
+        body_match = re.search(
+            r'for\s+"([^"]+)"(?:\s+\(this game|\s+game|\s+right now|\s*$)',
             body,
             re.IGNORECASE,
         )
-        return match.group(1).strip() if match else None
+        return body_match.group(1).strip() if body_match else None
 
     @staticmethod
     def _indicator_present(label: str, body: str) -> bool:
