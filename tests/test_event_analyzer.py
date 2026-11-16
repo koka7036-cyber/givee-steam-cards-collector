@@ -1,7 +1,6 @@
 import asyncio
 
 from givee_collector.event_analyzer import GiveeEventAnalyzer
-from givee_collector.givee_client import GiveeEvent
 
 
 class FakeLocator:
@@ -45,16 +44,19 @@ class FakePage:
 
     def locator(self, selector):
         if selector == 'a[href*="store.steampowered.com/app/"]':
-            return FakeLocator(hrefs=[self.steam_url] if self.steam_url else [], counts=1 if self.steam_url else 0)
+            return FakeLocator(
+                hrefs=[self.steam_url] if self.steam_url else [],
+                counts=1 if self.steam_url else 0,
+            )
         if selector == 'a[href*="steamdb.info/app/"]':
-            return FakeLocator(hrefs=[self.steamdb_url] if self.steamdb_url else [], counts=1 if self.steamdb_url else 0)
+            return FakeLocator(
+                hrefs=[self.steamdb_url] if self.steamdb_url else [],
+                counts=1 if self.steamdb_url else 0,
+            )
         if selector == "body":
             return FakeLocator(texts=[self._body], counts=1)
         if selector == "table tr":
-            rows = []
-            for row in self.task_rows:
-                rows.append(FakeLocator(texts=row, counts=3))
-            return FakeRowsLocator(rows)
+            return FakeRowsLocator(self.task_rows)
         raise AssertionError(f"Unexpected selector: {selector}")
 
 
