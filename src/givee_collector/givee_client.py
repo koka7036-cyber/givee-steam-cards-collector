@@ -91,11 +91,12 @@ class GiveeClient:
                 continue
 
             event_id = parts[-1]
+            canonical_url = urljoin(f"{self._base_url}/", f"event/{event_id}")
             if event_id in seen:
                 continue
 
             title = (await link.inner_text()).strip()
-            result.append(GiveeEvent(event_id=event_id, url=absolute_url, title=title))
+            result.append(GiveeEvent(event_id=event_id, url=canonical_url, title=title))
             seen.add(event_id)
 
         return result
