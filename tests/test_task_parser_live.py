@@ -39,6 +39,32 @@ async def _test_current_givee_tasks_are_normalized_read_only() -> None:
                 assert len(tasks) == len(result.analysis.tasks)
                 assert all(task.task_id for task in tasks)
                 assert all(task.source_description for task in tasks)
+
+            # Event 1508 is used only as a read-only fixture against the
+            # current public Givee surface. No task action is submitted.
+            event = next(
+                event
+                for event in await client.list_events()
+                if event.event_id == "1508"
+            )
+            page = await client.open_event(event)
+            from givee_collector.event_analyzer import GiveeEventAnalyzer
+
+            analysis = await GiveeEventAnalyzer().analyze(
+                page, event_id=event.event_id
+            )
+            tasks = parser.parse(analysis.tasks, event_id=analysis.event_id)
+
+            assert tasks
+            assert any(task.type == "STEAM_PLAYTIME" for task in tasks)
+            assert any(task.type == "STEAM_WISHLIST" for task in tasks)
+            wishlist_tasks = [
+                task for task in tasks if task.type == "STEAM_WISHLIST"
+            ]
+            assert len(wishlist_tasks) >= 2
+            assert len({task.task_id for task in wishlist_tasks}) == len(
+                wishlist_tasks
+            )
         finally:
             await client.close()
             await browser.close()
