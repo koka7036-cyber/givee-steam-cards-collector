@@ -14,14 +14,12 @@ SYNTHETIC_MAFILE = {
 }
 
 
-def test_synthetic_mafile_round_trip() -> None:
+def test_synthetic_mafile_round_trip_after_reunlock() -> None:
     vault = VaultCore.create("correct horse battery staple")
     protected = vault.protect_synthetic_mafile(SYNTHETIC_MAFILE)
+    unlocked = VaultCore.unlock(vault.envelope, "correct horse battery staple")
 
-    restored = vault.unprotect_synthetic_mafile(protected)
-
-    assert restored == SYNTHETIC_MAFILE
-    assert protected.object_id
+    assert unlocked.unprotect_synthetic_mafile(protected) == SYNTHETIC_MAFILE
 
 
 def test_wrong_master_password_is_rejected() -> None:
@@ -39,6 +37,21 @@ def test_tampered_object_is_rejected() -> None:
         nonce=protected.nonce,
         wrapped_dek=protected.wrapped_dek,
         ciphertext=protected.ciphertext[:-1] + bytes([protected.ciphertext[-1] ^ 1]),
+    )
+
+    with pytest.raises(VaultIntegrityError):
+        vault.unprotect_synthetic_mafile(tampered)
+
+
+def test_object_context_is_authenticated() -> None:
+    vault = VaultCore.create("master-password")
+    protected = vault.protect_synthetic_mafile(SYNTHETIC_MAFILE)
+    tampered = type(protected)(
+        object_id="different-object",
+        revision=protected.revision,
+        nonce=protected.nonce,
+        wrapped_dek=protected.wrapped_dek,
+        ciphertext=protected.ciphertext,
     )
 
     with pytest.raises(VaultIntegrityError):
