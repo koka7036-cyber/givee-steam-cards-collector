@@ -288,3 +288,42 @@ HTTP transport Givee намеренно не реализуется. Reward flow
 - добавлена регрессионная проверка, запрещающая возврат к широкому auth selector.
 
 Это точечная корректировка, не меняющая подтверждённый Givee verification flow. Runtime E2E по-прежнему не считается выполненным до проверки в реальной авторизованной browser-сессии.
+
+
+## 2026-11-17 — отдельный безопасный runner для одного verification cycle
+
+Добавлен `src/givee_collector/givee_verification_runner.py`.
+
+Назначение runner:
+- открыть один Givee event URL;
+- использовать отдельный persistent Playwright profile directory для одного аккаунта;
+- выполнить только уже подтверждённый browser/DOM verification flow;
+- вернуть `SUCCESS`, `FAILED`, `SKIPPED` или `NEEDS_USER_ACTION`;
+- завершить браузерный context после цикла.
+
+Ограничения:
+- runner не принимает пароль, cookies или токены через CLI;
+- секреты не выводятся в stdout;
+- reward claim не выполняется;
+- CAPTCHA/anti-bot bypass не выполняется;
+- для авторизации используется только ручная сессия в выделенном профиле.
+
+### Почему нужен отдельный persistent profile
+
+Текущий `GiveeClient` создаёт новый browser context для read-only discovery. Это правильно для исследования, но не подходит как способ сохранить авторизованную пользовательскую сессию между запусками.
+
+Runner поэтому использует Playwright `launch_persistent_context` с каталогом профиля, который явно передаёт пользователь. Это позволяет позже привязать один профиль к одному аккаунту без хранения пароля в проекте.
+
+**Не использовать основной Chrome/Edge профиль.** Для каждого аккаунта нужен отдельный профиль проекта. Перед запуском persistent context основной браузер с этим профилем должен быть закрыт.
+
+### Пример ручного запуска
+
+```bash
+python -m givee_collector.givee_verification_runner \
+  --event-url https://givee.club/en/event/1508 \
+  --profile-dir ./runtime/profiles/account-1
+```
+
+Первый запуск должен выполняться без `--headless`, чтобы пользователь мог вручную авторизоваться, если это потребуется. После успешной ручной авторизации следующий запуск использует сохранённую сессию в том же dedicated profile.
+
+Это ещё не multi-account engine и не reward engine. Это минимальный контролируемый мост между существующей Playwright-инфраструктурой и реальным Givee verification cycle.
