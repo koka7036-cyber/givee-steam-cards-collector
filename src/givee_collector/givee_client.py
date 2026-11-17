@@ -27,7 +27,7 @@ class GiveeSessionState:
 
 
 class GiveeClient:
-    """Read-only Givee client for Stage 5.
+    """Read-only Givee client for the public event surface.
 
     This client deliberately does not execute giveaway tasks or claim rewards.
     """
@@ -53,12 +53,7 @@ class GiveeClient:
         return self._page
 
     async def check_authentication(self) -> GiveeSessionState:
-        """Infer authentication state from the visible account navigation.
-
-        The result is intentionally conservative: absence of a login link is
-        not treated as proof of authentication unless an account link is
-        visible.
-        """
+        """Infer authentication state from the visible account navigation."""
         page = self._require_page()
         login_link = page.get_by_role("link", name="Login", exact=True)
         login_found = await login_link.count() > 0
@@ -75,6 +70,7 @@ class GiveeClient:
         page = self._require_page()
         links = page.locator('a[href*="/event/"]')
         await links.first.wait_for(state="attached", timeout=30_000)
+
         result: list[GiveeEvent] = []
         seen: set[str] = set()
 
@@ -87,16 +83,25 @@ class GiveeClient:
             absolute_url = urljoin(page.url, href)
             parsed = urlparse(absolute_url)
             parts = [part for part in parsed.path.split("/") if part]
+
             if len(parts) < 2 or parts[-2] != "event":
                 continue
 
             event_id = parts[-1]
-            canonical_url = urljoin(f"{self._base_url}/", f"event/{event_id}")
             if event_id in seen:
                 continue
 
-            title = (await link.inner_text()).strip()
-            result.append(GiveeEvent(event_id=event_id, url=canonical_url, title=title))
+            title = self._extract_event_title(await link.inner_text())
+            if not title:
+                continue
+
+            result.append(
+                GiveeEvent(
+                    event_id=event_id,
+                    url=absolute_url,
+                    title=title,
+                )
+            )
             seen.add(event_id)
 
         return result
@@ -113,6 +118,15 @@ class GiveeClient:
             await self._context.close()
             self._context = None
             self._page = None
+
+    @staticmethod
+    def _extract_event_title(link_text: str) -> str:
+        """Extract the event title from the first non-empty card line."""
+        for line in link_text.splitlines():
+            title = " ".join(line.split()).strip()
+            if title:
+                return title
+        return ""
 
     def _require_page(self) -> Page:
         if self._page is None:
