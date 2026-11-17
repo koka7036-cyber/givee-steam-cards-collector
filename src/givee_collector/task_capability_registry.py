@@ -58,6 +58,16 @@ class TaskCapabilityRegistry:
             )
         }
 
+        self._capabilities["STEAM_WISHLIST"] = TaskCapability(
+            task_type="STEAM_WISHLIST",
+            handler="SteamWishlistHandler",
+            version="1",
+            status="PARTIALLY_SUPPORTED",
+            limitations=("givee_verification_not_implemented",),
+            verification_method="steam_store_state",
+            requires_user_action=False,
+        )
+
     def get(self, task_type: TaskType) -> TaskCapability:
         """Return the capability for a known normalized task type."""
         return self._capabilities[task_type]
