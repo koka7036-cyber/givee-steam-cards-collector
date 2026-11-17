@@ -256,3 +256,23 @@ Verification не должен сам выполнять Steam Wishlist.
 Stage 16 пока не переводится в реализацию HTTP-клиента.
 
 Следующий шаг — получить один реальный авторизованный task instance и безопасно наблюдать обычную проверку в browser runtime. Если network exchange доступен без обхода защиты, зафиксировать request/response как fixture. Только после этого делать минимальный verification adapter.
+
+
+## 2026-11-17 — минимальный browser-first adapter
+
+После повторной проверки GiveawayCompanion реализация переведена на минимальный browser-first слой.
+
+Добавлены:
+- `src/givee_collector/givee_verification.py`;
+- `tests/test_givee_verification.py`.
+
+Adapter использует наблюдённый Givee DOM flow:
+` .event-action-buttons .glyphicon-refresh ` → обычный click → ожидание `.event-action-checking .glyphicon-refresh`.
+
+Контракт результата:
+- `SUCCESS`;
+- `FAILED`;
+- `SKIPPED`;
+- `NEEDS_USER_ACTION`.
+
+HTTP transport Givee намеренно не реализуется. Reward flow и CAPTCHA остаются отдельным следующим этапом. Runtime E2E на авторизованной сессии ещё не выполнен.
