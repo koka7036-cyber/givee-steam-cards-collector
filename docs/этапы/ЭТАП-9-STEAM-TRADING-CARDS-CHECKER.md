@@ -6,25 +6,33 @@
 
 ## Исследование
 
-Для Steam Store найден публичный endpoint:
+Для Steam Store найден storefront endpoint:
 
 `https://store.steampowered.com/api/appdetails`
 
-Он не требует ключа для запроса app details. В данных приложения присутствует массив `categories`; категория с `id=29` имеет описание `Steam Trading Cards`. Это позволяет проверять наличие карточек по структурированным данным, а не по названию игры или свободному тексту страницы.
+В данных приложения присутствует массив `categories`; категория с `id=29` имеет описание `Steam Trading Cards`. Это позволяет проверять наличие карточек по структурированным данным, а не по названию игры или свободному тексту страницы.
 
-Важное ограничение: это storefront endpoint Steam, а не официальный Steam Web API из документации Steamworks. Поэтому клиент должен быть изолирован и иметь консервативную обработку ошибок.
+Публичная главная Givee сейчас показывает среди активных раздач, например:
 
-Исследование также подтверждено на актуальных данных: Givee сейчас показывает, например, Mossmingle и Cinema Tycoon как игры с Steam Trading Cards; SteamDB и другие публичные источники также отражают категорию Steam Trading Cards для этих AppID.
+- Cinema Tycoon — Steam Trading Cards;
+- Mossmingle — Steam Trading Cards;
+- S. Chess — Steam Trading Cards;
+- Stickman Killing Zombie — Steam Trading Cards.
+
+Для Cinema Tycoon подтверждён AppID `5080410`, для Mossmingle — `5495900`, для Stickman Killing Zombie — `2792610`. Givee также показывает эти игры в активном списке с индикатором Steam Trading Cards. 
+
+Независимые источники подтверждают соответствующие AppID: SteamRaw показывает Cinema Tycoon `5080410` и Mossmingle `5495900`; SteamDB показывает Stickman Killing Zombie `2792610`.
 
 ## Реализовано
 
 - `SteamCardsChecker`;
-- результат `SteamCardsResult`;
+- `SteamCardsResult`;
 - проверка через `store.steampowered.com/api/appdetails`;
 - проверка категории `id=29`;
 - fallback-проверка точного описания `Steam Trading Cards`;
 - консервативный результат `UNKNOWN` через `has_trading_cards=None`, если данные недоступны;
-- unit-тесты для положительного, отрицательного, неизвестного и некорректного AppID случаев.
+- unit-тесты для положительного, отрицательного, неизвестного и некорректного AppID случаев;
+- live integration test для трёх текущих Givee-игр с Trading Cards.
 
 ## Намеренно не сделано
 
@@ -37,4 +45,8 @@
 
 ## Следующий шаг
 
-Проверить этот checker на нескольких реальных AppID, полученных из текущих Givee-событий, затем определить минимальный Filter Engine, который будет выбирать только Steam + Trading Cards + заданные пользователем дополнительные критерии.
+После успешного live integration test зафиксировать минимальный Filter Engine:
+
+`Steam AND Trading Cards`
+
+Затем добавить конфигурируемые дополнительные критерии, не привязывая фильтр только к названию раздачи.
