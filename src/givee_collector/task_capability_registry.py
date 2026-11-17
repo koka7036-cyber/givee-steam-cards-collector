@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from .task_parser import TaskType
+from .task_parser import GiveeTask, TaskType
 
 
 CapabilityStatus = Literal[
@@ -28,6 +28,14 @@ class TaskCapability:
     limitations: tuple[str, ...]
     verification_method: str | None
     requires_user_action: bool
+
+
+@dataclass(frozen=True)
+class TaskCapabilityAssessment:
+    """Capability matched to one concrete Givee task instance."""
+
+    task: GiveeTask
+    capability: TaskCapability
 
 
 class TaskCapabilityRegistry:
@@ -71,6 +79,19 @@ class TaskCapabilityRegistry:
     def get(self, task_type: TaskType) -> TaskCapability:
         """Return the capability for a known normalized task type."""
         return self._capabilities[task_type]
+
+    def assess(self, task: GiveeTask) -> TaskCapabilityAssessment:
+        """Match one concrete task instance to its current capability."""
+        return TaskCapabilityAssessment(
+            task=task,
+            capability=self.get(task.type),
+        )
+
+    def assess_all(
+        self, tasks: tuple[GiveeTask, ...]
+    ) -> tuple[TaskCapabilityAssessment, ...]:
+        """Match every task instance without collapsing repeated tasks."""
+        return tuple(self.assess(task) for task in tasks)
 
     def all(self) -> tuple[TaskCapability, ...]:
         """Return the complete registry in stable TaskType order."""
