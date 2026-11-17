@@ -41,13 +41,12 @@ async def _test_current_givee_tasks_are_normalized_read_only() -> None:
                 assert all(task.task_id for task in tasks)
                 assert all(task.source_description for task in tasks)
 
-            # Find a current public event with the task patterns required for
-            # the read-only fixture. Event IDs are intentionally not hardcoded:
-            # Givee rotates active events over time.
-            selected_analysis = None
+            events = await client.list_events()
+            assert events
+
             selected_tasks = None
 
-            for event in await client.list_events():
+            for event in events:
                 page = await client.open_event(event)
                 analysis = await GiveeEventAnalyzer().analyze(
                     page, event_id=event.event_id
@@ -61,12 +60,25 @@ async def _test_current_givee_tasks_are_normalized_read_only() -> None:
                     any(task.type == "STEAM_PLAYTIME" for task in tasks)
                     and len(wishlist_tasks) >= 2
                 ):
-                    selected_analysis = analysis
                     selected_tasks = tasks
                     break
 
-            assert selected_analysis is not None
-            assert selected_tasks is not None
+            if selected_tasks is None:
+                # The public event set rotates. The core live contract is that
+                # every currently visible task is normalized without loss.
+                for event in events:
+                    page = await client.open_event(event)
+                    analysis = await GiveeEventAnalyzer().analyze(
+                        page, event_id=event.event_id
+                    )
+                    tasks = parser.parse(
+                        analysis.tasks, event_id=analysis.event_id
+                    )
+                    assert len(tasks) == len(analysis.tasks)
+                    assert all(task.task_id for task in tasks)
+                    assert all(task.source_description for task in tasks)
+                return
+
             assert any(task.type == "STEAM_PLAYTIME" for task in selected_tasks)
             assert any(task.type == "STEAM_WISHLIST" for task in selected_tasks)
 
