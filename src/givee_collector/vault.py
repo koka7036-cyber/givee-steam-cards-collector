@@ -1,8 +1,8 @@
 """Cryptographic foundation for the MaFile Vault.
 
-This module is intentionally limited to local cryptographic primitives and
-synthetic-object tests. It does not read real MaFiles, browser profiles,
-cookies, or external account secrets.
+This module provides the encrypted object boundary used by the MaFile
+importer. It still keeps objects in memory; durable SQLite state belongs to
+the later state stage.
 """
 
 from __future__ import annotations
@@ -31,6 +31,10 @@ class VaultIntegrityError(VaultError):
     """Raised when authenticated Vault data cannot be decrypted."""
 
 
+class VaultDuplicateObjectError(VaultError):
+    """Raised when an object for the same logical account already exists."""
+
+
 @dataclass(frozen=True)
 class VaultEnvelope:
     """Non-secret metadata required to unlock a Vault."""
@@ -51,6 +55,15 @@ class ProtectedObject:
     nonce: bytes
     wrapped_dek: bytes
     ciphertext: bytes
+
+
+@dataclass(frozen=True)
+class VaultAccountRecord:
+    """Opaque in-memory index entry for one imported Steam account."""
+
+    steam_id64: str
+    object_id: str
+    revision: int
 
 
 def _derive_kek(master_password: str, salt: bytes) -> bytes:
@@ -77,6 +90,8 @@ class VaultCore:
             raise ValueError("vrk must be 32 bytes")
         self.envelope = envelope
         self._vrk = vrk
+        self._objects: dict[str, ProtectedObject] = {}
+        self._accounts: dict[str, VaultAccountRecord] = {}
 
     @classmethod
     def create(cls, master_password: str) -> "VaultCore":
@@ -86,17 +101,9 @@ class VaultCore:
         vrk = AESGCM.generate_key(bit_length=256)
         nonce = os.urandom(12)
         wrapped_vrk = AESGCM(kek).encrypt(
-            nonce,
-            vrk,
-            _aad(vault_id, "vault-root", 1, "vrk"),
+            nonce, vrk, _aad(vault_id, "vault-root", 1, "vrk")
         )
-        envelope = VaultEnvelope(
-            vault_id=vault_id,
-            version=1,
-            salt=salt,
-            nonce=nonce,
-            wrapped_vrk=wrapped_vrk,
-        )
+        envelope = VaultEnvelope(vault_id, 1, salt, nonce, wrapped_vrk)
         return cls(envelope, vrk)
 
     @classmethod
@@ -119,34 +126,34 @@ class VaultCore:
         object_id: str | None = None,
         revision: int = 1,
     ) -> ProtectedObject:
-        object_id = object_id or secrets.token_hex(16)
-        payload = json.dumps(
-            dict(data),
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
+        return self._protect_object(data, object_id=object_id, revision=revision)
 
-        dek = AESGCM.generate_key(bit_length=256)
-        wrap_nonce = os.urandom(12)
-        wrapped_dek = AESGCM(self._vrk).encrypt(
-            wrap_nonce,
-            dek,
-            _aad(self.envelope.vault_id, object_id, revision, "dek"),
+    def import_mafile(
+        self,
+        data: Mapping[str, Any],
+        *,
+        steam_id64: str,
+        object_id: str | None = None,
+    ) -> VaultAccountRecord:
+        """Encrypt and register one validated maFile without exposing its secrets."""
+        if steam_id64 in self._accounts:
+            raise VaultDuplicateObjectError(f"steam_id64 already exists: {steam_id64}")
+        protected = self._protect_object(data, object_id=object_id, revision=1)
+        record = VaultAccountRecord(
+            steam_id64=steam_id64,
+            object_id=protected.object_id,
+            revision=protected.revision,
         )
-        object_nonce = os.urandom(12)
-        ciphertext = AESGCM(dek).encrypt(
-            object_nonce,
-            payload,
-            _aad(self.envelope.vault_id, object_id, revision, "object"),
-        )
-        return ProtectedObject(
-            object_id=object_id,
-            revision=revision,
-            nonce=object_nonce,
-            wrapped_dek=wrap_nonce + wrapped_dek,
-            ciphertext=ciphertext,
-        )
+        self._objects[protected.object_id] = protected
+        self._accounts[steam_id64] = record
+        return record
+
+    def get_account(self, steam_id64: str) -> VaultAccountRecord | None:
+        return self._accounts.get(steam_id64)
+
+    def read_account(self, steam_id64: str) -> dict[str, Any]:
+        record = self._accounts[steam_id64]
+        return self.unprotect_synthetic_mafile(self._objects[record.object_id])
 
     def unprotect_synthetic_mafile(self, obj: ProtectedObject) -> dict[str, Any]:
         wrap_nonce, wrapped_dek = obj.wrapped_dek[:12], obj.wrapped_dek[12:]
@@ -167,3 +174,38 @@ class VaultCore:
         if not isinstance(result, dict):
             raise VaultIntegrityError("protected object payload is not a JSON object")
         return result
+
+    def _protect_object(
+        self,
+        data: Mapping[str, Any],
+        *,
+        object_id: str | None,
+        revision: int,
+    ) -> ProtectedObject:
+        object_id = object_id or secrets.token_hex(16)
+        payload = json.dumps(
+            dict(data),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        dek = AESGCM.generate_key(bit_length=256)
+        wrap_nonce = os.urandom(12)
+        wrapped_dek = AESGCM(self._vrk).encrypt(
+            wrap_nonce,
+            dek,
+            _aad(self.envelope.vault_id, object_id, revision, "dek"),
+        )
+        object_nonce = os.urandom(12)
+        ciphertext = AESGCM(dek).encrypt(
+            object_nonce,
+            payload,
+            _aad(self.envelope.vault_id, object_id, revision, "object"),
+        )
+        return ProtectedObject(
+            object_id=object_id,
+            revision=revision,
+            nonce=object_nonce,
+            wrapped_dek=wrap_nonce + wrapped_dek,
+            ciphertext=ciphertext,
+        )
