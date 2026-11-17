@@ -1,37 +1,25 @@
 from givee_collector.verification_contract import (
-    GiveeRewardFormObservation,
-    make_event_checker_observation,
+    make_frontend_asset_observation,
+    make_verification_endpoint_observation,
 )
 
 
-def test_event_checker_contract_keeps_observed_current_frontend_shape() -> None:
-    observation = make_event_checker_observation("/ru/event/2018")
+def test_verification_endpoint_observation_preserves_only_live_observations() -> None:
+    observation = make_verification_endpoint_observation()
 
     assert observation.method == "POST"
-    assert observation.form_action == "/ru/event/2018"
-    assert observation.form_url() == "https://givee.club/ru/event/2018"
-    assert observation.checker_attribute == "data-checker"
-    assert observation.checker_value == "true"
-    assert observation.csrf_field == "_token"
-    assert observation.csrf_present is True
-    assert observation.submits_task_datasets is True
-    assert "JSON.stringify" in observation.task_data_encoding
-    assert "action.dataset" in observation.task_data_encoding
+    assert observation.check_path == "/ru/event/check"
+    assert observation.action_submit_path == "/ru/event/submit/event_action"
+    assert observation.claim_reward_path == "/ru/event/claim_reward"
+    assert observation.request_body == "UNKNOWN"
+    assert observation.response_schema == "UNKNOWN"
+    assert observation.claim_captcha_present is True
+    assert observation.transport_contract_is_complete is False
 
 
-def test_event_checker_contract_rejects_empty_form_action() -> None:
-    try:
-        make_event_checker_observation(" ")
-    except ValueError as exc:
-        assert str(exc) == "form_action must not be empty"
-    else:
-        raise AssertionError("empty form_action must be rejected")
+def test_frontend_asset_observation_records_current_browser_resources() -> None:
+    observation = make_frontend_asset_observation()
 
-
-def test_reward_form_contract_keeps_observed_facts() -> None:
-    observation = GiveeRewardFormObservation(event_id="1508")
-
-    assert observation.method == "POST"
-    assert observation.actions_field == "actions"
-    assert observation.has_actions_field is True
-    assert observation.captcha_present is True
+    assert observation.has_loaded_checker_assets is True
+    assert "/assets/js/pages/checker.js" in observation.loaded_assets
+    assert observation.direct_fetch_status == "checker.js direct fetch returned 404"
