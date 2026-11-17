@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "givee-steam-cards-collector"
-version = "0.1.0"
+version = "0.2.0"
 description = "Controlled automation for Givee.club Steam giveaways"
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "cryptography>=50.0,<51.0",
     "httpx>=0.28,<1.0",
     "playwright>=1.50,<2.0",
 ]
