@@ -3,7 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from givee_collector.givee_verification_runner import validate_event_url
+from givee_collector.givee_verification_runner import (
+    run_verification,
+    validate_event_url,
+    wait_for_manual_auth,
+)
 
 
 @pytest.mark.parametrize(
@@ -37,6 +41,8 @@ def test_profile_dir_is_path_only_and_not_secret_material() -> None:
 
 
 def test_runner_module_imports_without_starting_browser() -> None:
-    from givee_collector.givee_verification_runner import run_verification
-
     assert asyncio.iscoroutinefunction(run_verification)
+
+
+def test_manual_auth_wait_is_a_coroutine() -> None:
+    assert asyncio.iscoroutinefunction(wait_for_manual_auth)
