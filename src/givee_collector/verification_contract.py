@@ -1,7 +1,8 @@
-"""Observed Givee verification contract models.
+"""Observed Givee verification/reward contract models.
 
-This module records only facts confirmed from the current public frontend.
-It does not send verification or reward requests.
+This module records only facts confirmed from the currently observed
+authenticated Givee frontend. It does not send verification or reward
+requests.
 """
 
 from __future__ import annotations
@@ -11,47 +12,39 @@ from urllib.parse import urljoin
 
 
 @dataclass(frozen=True)
-class GiveeVerificationObservation:
-    """Observed client-side contract for one verification action."""
+class GiveeEventCheckerObservation:
+    """Observed current event-checker form contract."""
 
-    action_id: str
-    check_path: str
+    form_action: str
     method: str = "POST"
-    request_data_source: str = "action"
-    request_data_type: str = "form/object"
-    response_data_type: str = "json"
-    result_field: str = "result"
-    result_attribute: str = "data-result"
-    pending_status: str = "pending"
-    success_field: str = "success"
+    checker_attribute: str = "data-checker"
+    checker_value: str = "true"
+    task_data_source: str = "all elements with data-action"
+    task_data_encoding: str = "JSON.stringify(Array.from(actions).map(action => action.dataset))"
+    csrf_field: str = "_token"
+    csrf_present: bool = True
 
-    def check_url(self, base_url: str = "https://givee.club") -> str:
-        """Build the observed check URL without performing a request."""
+    def form_url(self, base_url: str = "https://givee.club") -> str:
+        """Build the observed event-checker form URL without submitting it."""
         return urljoin(
             base_url.rstrip("/") + "/",
-            self.check_path.lstrip("/"),
+            self.form_action.lstrip("/"),
         )
 
     @property
-    def expected_result_attribute(self) -> str:
-        """Return the DOM attribute receiving the opaque verification result."""
-        return self.result_attribute
+    def submits_task_datasets(self) -> bool:
+        """Return whether the observed frontend submits task dataset JSON."""
+        return bool(self.task_data_source and self.task_data_encoding)
 
 
 @dataclass(frozen=True)
 class GiveeRewardFormObservation:
-    """Observed client-side reward form facts for an event."""
+    """Observed current reward/event form facts."""
 
     event_id: str
     method: str = "POST"
-    path_template: str = "/en/event/enter/{event_id}"
     actions_field: str = "actions"
     captcha_present: bool = True
-
-    @property
-    def path(self) -> str:
-        """Return the observed reward form path for this event."""
-        return self.path_template.format(event_id=self.event_id)
 
     @property
     def has_actions_field(self) -> bool:
@@ -59,12 +52,9 @@ class GiveeRewardFormObservation:
         return bool(self.actions_field)
 
 
-def make_verification_observation(action_id: str) -> GiveeVerificationObservation:
-    """Create a conservative observation for the known public endpoint shape."""
-    if not action_id.strip():
-        raise ValueError("action_id must not be empty")
+def make_event_checker_observation(form_action: str) -> GiveeEventCheckerObservation:
+    """Create a conservative observation for the currently observed form."""
+    if not form_action.strip():
+        raise ValueError("form_action must not be empty")
 
-    return GiveeVerificationObservation(
-        action_id=action_id,
-        check_path=f"/action/check/{action_id}",
-    )
+    return GiveeEventCheckerObservation(form_action=form_action)
