@@ -22,12 +22,12 @@ def wishlist_task() -> GiveeTask:
     )
 
 
-def locator(*, count: int, visible: bool = False) -> MagicMock:
+def locator(*, count: int, visible: bool = False, child_count: int = 0) -> MagicMock:
     value = MagicMock()
     value.count = AsyncMock(return_value=count)
     value.is_visible = AsyncMock(return_value=visible)
     value.click = AsyncMock()
-    value.locator.return_value = locator(count=0)
+    value.locator.return_value = locator(count=child_count) if child_count else MagicMock()
     return value
 
 
@@ -58,7 +58,7 @@ def test_adds_wishlist_and_confirms_success() -> None:
     page.goto = AsyncMock()
     page.locator.side_effect = [
         locator(count=1, visible=False),
-        locator(count=1, visible=True),
+        locator(count=1, visible=True, child_count=1),
         locator(count=1, visible=False),
         locator(count=1, visible=True),
     ]
