@@ -37,7 +37,10 @@ def test_selects_steam_event_with_trading_cards():
     result = GiveeFilterEngine().evaluate(make_event(), cards(True))
 
     assert result.status == "SELECTED"
-    assert result.reasons == ("steam_trading_cards_confirmed",)
+    assert result.reasons == (
+        "steam_app_id_confirmed",
+        "steam_trading_cards_confirmed",
+    )
 
 
 def test_skips_event_without_trading_cards():
@@ -74,4 +77,13 @@ def test_can_disable_trading_cards_requirement():
     ).evaluate(make_event(), None)
 
     assert result.status == "SELECTED"
-    assert result.reasons == ()
+    assert result.reasons == ("steam_app_id_confirmed",)
+
+
+def test_can_disable_all_requirements():
+    result = GiveeFilterEngine(
+        FilterCriteria(require_steam=False, require_trading_cards=False)
+    ).evaluate(make_event(), None)
+
+    assert result.status == "UNKNOWN"
+    assert result.reasons == ("no_filter_criteria",)
