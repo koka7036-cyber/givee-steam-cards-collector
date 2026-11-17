@@ -1,5 +1,3 @@
-from typing import Literal
-
 from givee_collector.givee_verification import GiveeBrowserVerifier
 
 
@@ -30,3 +28,7 @@ def test_verification_result_status_contract_is_explicit() -> None:
         "SKIPPED",
         "NEEDS_USER_ACTION",
     }
+
+
+def test_verifier_does_not_use_a_broad_auth_link_selector() -> None:
+    assert not hasattr(GiveeBrowserVerifier, "LOGIN_SELECTOR")
