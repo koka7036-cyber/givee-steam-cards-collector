@@ -6,6 +6,8 @@ def test_event_model_preserves_identity() -> None:
         event_id="1513",
         url="https://givee.club/en/event/1513",
         title="Sweetie Candy Maze: Pink Raspberry",
+        event_type="UNKNOWN",
+        indicators=(),
     )
 
     assert event.event_id == "1513"
@@ -35,3 +37,30 @@ def test_event_url_uses_givee_locale_from_base_url() -> None:
         f"{client._base_url}/",
         "event/1515",
     ) == "https://givee.club/en/event/1515"
+
+    
+def test_event_card_metadata_extracts_promo_and_trading_cards() -> None:
+    text = """Control Craft
+3000 cdkeys / 1971 entries
+Promo
+Instant reward
+Steam achievements
++1 to Steam library counter
+Steam Trading Cards
+>70% positive reviews"""
+    assert GiveeClient._extract_event_type(text) == "PROMO"
+    assert GiveeClient._extract_indicators(text) == (
+        "steam_trading_cards",
+        "steam_achievements",
+        "steam_library_plus_one",
+        "positive_reviews",
+    )
+
+
+def test_event_card_metadata_detects_raffle() -> None:
+    text = """Cinema Tycoon
+3000 cdkeys / 1971 entries
+Raffle chance to win
+Steam achievements"""
+    assert GiveeClient._extract_event_type(text) == "RAFFLE"
+    assert GiveeClient._extract_indicators(text) == ("steam_achievements",)
