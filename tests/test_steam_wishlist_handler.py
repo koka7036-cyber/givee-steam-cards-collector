@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -32,8 +33,7 @@ def locator(*, count: int, visible: bool = False, click=None) -> MagicMock:
     return value
 
 
-@pytest.mark.asyncio
-async def test_already_wishlisted_is_success() -> None:
+def test_already_wishlisted_is_success() -> None:
     page = MagicMock()
     page.url = "https://store.steampowered.com/app/2792610/"
     page.goto = AsyncMock()
@@ -41,14 +41,14 @@ async def test_already_wishlisted_is_success() -> None:
         locator(count=1, visible=True),
     ]
 
-    result = await SteamWishlistHandler().execute(
+    result = asyncio.run(SteamWishlistHandler().execute(
         wishlist_task(),
         page,
         SteamWishlistTaskContext(
             app_id=2792610,
             store_url="https://store.steampowered.com/app/2792610/",
         ),
-    )
+    ))
 
     assert result.status == "SUCCESS"
     assert result.reason == "already_on_wishlist"
