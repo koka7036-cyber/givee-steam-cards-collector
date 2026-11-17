@@ -71,7 +71,7 @@ class GiveeTaskParser:
             )
 
         playtime_match = re.search(
-            r"play the .*?game for (\d+) minutes", lowered
+            r"play (?:the|this) .*?game for (\d+) minutes", lowered
         )
         if playtime_match:
             return self._known(
