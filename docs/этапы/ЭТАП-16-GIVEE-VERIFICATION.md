@@ -92,6 +92,50 @@ Verification не должен сам выполнять Steam Wishlist.
 → Givee-side state confirmed
 → только затем следующий шаг Reward.
 
+
+## Runtime-проверка 17 ноября 2026
+
+Проведена live browser-проверка публичной страницы события 1508:
+
+`https://givee.club/event/1508`
+
+Наблюдаемые факты:
+
+- страница содержит 11 task rows внутри таблицы с контейнером `.event-actions`;
+- каждая строка использует ячейки `.event-action-icon`, `.event-action-label`, `.event-action-buttons`;
+- verification-кнопки представлены ссылками `<a class="btn btn-xs btn-default">` с иконкой `.glyphicon.glyphicon-refresh`;
+- у наблюдаемых verification-кнопок href имеет вид `/en/account/auth?event=1508`;
+- часть самих названий заданий также является ссылкой на тот же `/en/account/auth?event=1508`;
+- кнопка получения награды — `<button id="submitEventActions" class="btn btn-success btn-sm" type="button">`;
+- на task rows и на `submitEventActions` в текущем извлечённом DOM не обнаружены `data-*` атрибуты;
+- видимые статусы строк используют Bootstrap-классы `label-info`, `label-success`, `label-default`.
+
+Текущий DOM подтверждает отдельную browser operation для verification, но сам network/backend contract не раскрывает.
+
+### Что runtime-проверка НЕ позволила доказать
+
+Не удалось безопасно получить из текущего browser runtime:
+
+- фактический endpoint AJAX/HTTP для verification;
+- HTTP method именно для серверной проверки;
+- request body;
+- CSRF/XSRF token mechanism;
+- response body/schema;
+- server-side task ID;
+- точный reward endpoint для `Get cdkey`;
+- точный переход от проверки задач к выдаче награды.
+
+Поэтому ранее перечисленные варианты endpoint/body нельзя считать установленными фактами.
+
+### Важное уточнение
+
+В runtime-исследовании не выполнялись task actions, получение награды, CAPTCHA или обход anti-bot protection. Никакие искусственные POST/GET запросы не отправлялись.
+
+## Следующий контроль
+
+Нужен следующий безопасный шаг: получить фактический browser/network exchange обычной verification-операции в авторизованной сессии, если это доступно без обхода защит. Если network contract остаётся недоступен, verification client не реализовывать по догадке.
+
+
 ## Следующий контроль
 
 Нужна точная runtime-проверка текущей Givee страницы. После неё можно определить реальный verification contract и только затем писать Stage 16 code.
