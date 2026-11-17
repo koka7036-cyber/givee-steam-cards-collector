@@ -31,10 +31,11 @@ def test_registry_is_conservative_before_handlers_exist():
         if task_type == "STEAM_WISHLIST":
             assert capability.status == "PARTIALLY_SUPPORTED"
             assert capability.handler == "SteamWishlistHandler"
+            assert capability.version == "1"
         else:
             assert capability.status == "UNSUPPORTED"
             assert capability.handler is None
-        assert capability.version == "0"
+            assert capability.version == "0"
         assert capability.verification_method is None
         assert capability.requires_user_action is False
         assert registry.can_execute(task_type) is False
