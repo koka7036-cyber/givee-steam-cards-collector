@@ -4,11 +4,17 @@ from givee_collector.verification_contract import (
 )
 
 
-def test_verification_contract_keeps_observed_endpoint_shape() -> None:
+def test_verification_contract_keeps_observed_frontend_exchange_shape() -> None:
     observation = make_verification_observation("abc123")
 
+    assert observation.method == "POST"
     assert observation.check_path == "/action/check/abc123"
     assert observation.check_url() == "https://givee.club/action/check/abc123"
+    assert observation.request_data_source == "action"
+    assert observation.request_data_type == "form/object"
+    assert observation.response_data_type == "json"
+    assert observation.pending_status == "pending"
+    assert observation.success_field == "success"
     assert observation.result_field == "result"
     assert observation.result_attribute == "data-result"
 
