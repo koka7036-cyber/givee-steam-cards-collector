@@ -12,7 +12,7 @@ import asyncio
 from pathlib import Path
 from urllib.parse import urlparse
 
-from playwright.async_api import async_playwright
+from playwright.async_api import Page, async_playwright
 
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
 
@@ -27,12 +27,32 @@ def validate_event_url(event_url: str) -> str:
     return event_url
 
 
+async def wait_for_manual_auth(
+    page: Page,
+    *,
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled login to leave Givee's auth URL."""
+    remaining = timeout_ms
+
+    while remaining > 0:
+        if "/account/auth" not in page.url:
+            return True
+
+        await asyncio.sleep(poll_ms / 1000)
+        remaining -= poll_ms
+
+    return False
+
+
 async def run_verification(
     *,
     event_url: str,
     profile_dir: Path,
     headless: bool = False,
     timeout_ms: int = 30_000,
+    wait_for_login: bool = False,
 ) -> GiveeVerificationResult:
     """Open one dedicated persistent browser profile and verify one event."""
     validate_event_url(event_url)
@@ -48,14 +68,29 @@ async def run_verification(
             await page.goto(event_url, wait_until="domcontentloaded")
 
             if "/account/auth" in page.url:
-                return GiveeVerificationResult(
-                    status="NEEDS_USER_ACTION",
-                    verified_tasks=0,
-                    message=(
-                        "Givee redirected to authentication. "
-                        "Sign in manually in this dedicated profile and retry."
-                    ),
+                if not wait_for_login or headless:
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=0,
+                        message=(
+                            "Givee redirected to authentication. "
+                            "Sign in manually in this dedicated profile and retry."
+                        ),
+                    )
+
+                authenticated = await wait_for_manual_auth(
+                    page,
+                    timeout_ms=timeout_ms,
                 )
+                if not authenticated:
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=0,
+                        message=(
+                            "Manual Givee authentication did not complete "
+                            f"within {timeout_ms} ms."
+                        ),
+                    )
 
             verifier = GiveeBrowserVerifier(page, timeout_ms=timeout_ms)
             return await verifier.verify_all()
@@ -72,6 +107,7 @@ def main() -> int:
     parser.add_argument("--event-url", required=True)
     parser.add_argument("--profile-dir", required=True)
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--wait-for-login", action="store_true")
     parser.add_argument("--timeout-ms", type=int, default=30_000)
     args = parser.parse_args()
 
@@ -81,6 +117,7 @@ def main() -> int:
             profile_dir=Path(args.profile_dir),
             headless=args.headless,
             timeout_ms=args.timeout_ms,
+            wait_for_login=args.wait_for_login,
         )
     )
     print(
