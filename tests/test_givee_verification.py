@@ -41,3 +41,35 @@ def test_auth_detection_requires_an_actual_auth_url() -> None:
 
     FakePage.url = "https://givee.club/en/account/auth?event=1508"
     assert asyncio.run(verifier._login_required()) is True
+
+
+def test_task_is_verified_requires_visible_success_label() -> None:
+    class FakeSuccessLabel:
+        def __init__(self, visible: bool) -> None:
+            self.visible = visible
+
+        async def count(self) -> int:
+            return 1
+
+        async def is_visible(self) -> bool:
+            return self.visible
+
+    class FakeRow:
+        def __init__(self, visible: bool) -> None:
+            self.success_label = FakeSuccessLabel(visible)
+
+        def locator(self, selector: str) -> FakeSuccessLabel:
+            assert selector == ".label-success"
+            return self.success_label
+
+    class FakeButton:
+        def __init__(self, visible: bool) -> None:
+            self.row = FakeRow(visible)
+
+        def locator(self, selector: str) -> FakeRow:
+            assert selector == "xpath=ancestor::*[self::td or self::tr][1]"
+            return self.row
+
+    verifier = GiveeBrowserVerifier(FakeButton(True))
+    assert asyncio.run(verifier._task_is_verified(FakeButton(True))) is True
+    assert asyncio.run(verifier._task_is_verified(FakeButton(False))) is False
