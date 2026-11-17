@@ -16,8 +16,14 @@ class GiveeVerificationObservation:
 
     action_id: str
     check_path: str
+    method: str = "POST"
+    request_data_source: str = "action"
+    request_data_type: str = "form/object"
+    response_data_type: str = "json"
     result_field: str = "result"
     result_attribute: str = "data-result"
+    pending_status: str = "pending"
+    success_field: str = "success"
 
     def check_url(self, base_url: str = "https://givee.club") -> str:
         """Build the observed check URL without performing a request."""
