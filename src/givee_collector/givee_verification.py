@@ -1,4 +1,4 @@
-"""Browser-first Givee task verification.
+""""Browser-first Givee task verification.
 
 The implementation intentionally uses Givee's observed DOM verification flow
 instead of a guessed HTTP API. It performs only the site's normal task-button
@@ -121,7 +121,7 @@ class GiveeBrowserVerifier:
         """Require a visible Givee success state before counting a task."""
         row = button.locator("xpath=ancestor::*[self::td or self::tr][1]")
         success_label = row.locator(".label-success")
-        return await success_label.count() > 0 and await success_label.first.is_visible()
+        return await success_label.count() > 0 and await success_label.is_visible()
 
     async def _login_required(self) -> bool:
         """Detect an authentication redirect without treating it as success."""
