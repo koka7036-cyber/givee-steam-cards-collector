@@ -15,8 +15,8 @@ class GiveeEvent:
     event_id: str
     url: str
     title: str
-    event_type: str
-    indicators: tuple[str, ...]
+    event_type: str = "UNKNOWN"
+    indicators: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
