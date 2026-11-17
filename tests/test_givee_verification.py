@@ -1,3 +1,5 @@
+import asyncio
+
 from givee_collector.givee_verification import GiveeBrowserVerifier
 
 
@@ -30,5 +32,12 @@ def test_verification_result_status_contract_is_explicit() -> None:
     }
 
 
-def test_verifier_does_not_use_a_broad_auth_link_selector() -> None:
-    assert not hasattr(GiveeBrowserVerifier, "LOGIN_SELECTOR")
+def test_auth_detection_requires_an_actual_auth_url() -> None:
+    class FakePage:
+        url = "https://givee.club/en/event/1508"
+
+    verifier = GiveeBrowserVerifier(FakePage())
+    assert asyncio.run(verifier._login_required()) is False
+
+    FakePage.url = "https://givee.club/en/account/auth?event=1508"
+    assert asyncio.run(verifier._login_required()) is True
