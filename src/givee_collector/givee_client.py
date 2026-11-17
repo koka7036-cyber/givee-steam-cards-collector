@@ -15,6 +15,8 @@ class GiveeEvent:
     event_id: str
     url: str
     title: str
+    event_type: str
+    indicators: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -91,9 +93,13 @@ class GiveeClient:
             if event_id in seen:
                 continue
 
-            title = self._extract_event_title(await link.inner_text())
+            link_text = await link.inner_text()
+            title = self._extract_event_title(link_text)
             if not title:
                 continue
+
+            event_type = self._extract_event_type(link_text)
+            indicators = self._extract_indicators(link_text)
 
             canonical_url = urljoin(
                 f"{self._base_url}/",
@@ -104,6 +110,8 @@ class GiveeClient:
                     event_id=event_id,
                     url=canonical_url,
                     title=title,
+                    event_type=event_type,
+                    indicators=indicators,
                 )
             )
             seen.add(event_id)
@@ -131,6 +139,27 @@ class GiveeClient:
             if title:
                 return title
         return ""
+
+    @staticmethod
+    def _extract_event_type(link_text: str) -> str:
+        text = link_text.lower()
+        if "promo" in text or "instant reward" in text or "instant giveaway" in text:
+            return "PROMO"
+        if "raffle" in text:
+            return "RAFFLE"
+        return "UNKNOWN"
+
+    @staticmethod
+    def _extract_indicators(link_text: str) -> tuple[str, ...]:
+        text = link_text.lower()
+        patterns = (
+            ("steam_trading_cards", "steam trading cards"),
+            ("steam_achievements", "steam achievements"),
+            ("steam_library_plus_one", "+1 to steam library"),
+            ("positive_reviews", "positive reviews"),
+            ("removed_from_steam", "removed from steam"),
+        )
+        return tuple(label for label, marker in patterns if marker in text)
 
     def _require_page(self) -> Page:
         if self._page is None:
