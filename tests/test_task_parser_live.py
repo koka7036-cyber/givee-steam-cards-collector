@@ -3,6 +3,7 @@ import asyncio
 import pytest
 from playwright.async_api import async_playwright
 
+from givee_collector.event_analyzer import GiveeEventAnalyzer
 from givee_collector.givee_client import GiveeClient
 from givee_collector.pipeline import GiveeDiscoveryPipeline
 from givee_collector.task_parser import GiveeTaskParser
@@ -40,26 +41,37 @@ async def _test_current_givee_tasks_are_normalized_read_only() -> None:
                 assert all(task.task_id for task in tasks)
                 assert all(task.source_description for task in tasks)
 
-            # Event 1508 is used only as a read-only fixture against the
-            # current public Givee surface. No task action is submitted.
-            event = next(
-                event
-                for event in await client.list_events()
-                if event.event_id == "1508"
-            )
-            page = await client.open_event(event)
-            from givee_collector.event_analyzer import GiveeEventAnalyzer
+            # Find a current public event with the task patterns required for
+            # the read-only fixture. Event IDs are intentionally not hardcoded:
+            # Givee rotates active events over time.
+            selected_analysis = None
+            selected_tasks = None
 
-            analysis = await GiveeEventAnalyzer().analyze(
-                page, event_id=event.event_id
-            )
-            tasks = parser.parse(analysis.tasks, event_id=analysis.event_id)
+            for event in await client.list_events():
+                page = await client.open_event(event)
+                analysis = await GiveeEventAnalyzer().analyze(
+                    page, event_id=event.event_id
+                )
+                tasks = parser.parse(analysis.tasks, event_id=analysis.event_id)
 
-            assert tasks
-            assert any(task.type == "STEAM_PLAYTIME" for task in tasks)
-            assert any(task.type == "STEAM_WISHLIST" for task in tasks)
+                wishlist_tasks = [
+                    task for task in tasks if task.type == "STEAM_WISHLIST"
+                ]
+                if (
+                    any(task.type == "STEAM_PLAYTIME" for task in tasks)
+                    and len(wishlist_tasks) >= 2
+                ):
+                    selected_analysis = analysis
+                    selected_tasks = tasks
+                    break
+
+            assert selected_analysis is not None
+            assert selected_tasks is not None
+            assert any(task.type == "STEAM_PLAYTIME" for task in selected_tasks)
+            assert any(task.type == "STEAM_WISHLIST" for task in selected_tasks)
+
             wishlist_tasks = [
-                task for task in tasks if task.type == "STEAM_WISHLIST"
+                task for task in selected_tasks if task.type == "STEAM_WISHLIST"
             ]
             assert len(wishlist_tasks) >= 2
             assert len({task.task_id for task in wishlist_tasks}) == len(
