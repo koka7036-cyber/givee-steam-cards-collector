@@ -214,3 +214,45 @@ Verification не должен сам выполнять Steam Wishlist.
 ## Следующий контроль
 
 Нужна точная runtime-проверка текущей Givee страницы. После неё можно определить реальный verification contract и только затем писать Stage 16 code.
+
+
+## Уточнение контракта проверки задания — 17 ноября 2026
+
+В существующем исследовательском документе дополнительно зафиксировано:
+
+- публичный frontend `event-actions.js` выполняет отдельную проверку task через POST `/action/check/{action.id}`;
+- объект `action` в авторизованной task-разметке ожидается из base64-атрибута `data-action`;
+- перед POST используется `action.wait`;
+- timeout одиночной проверки — 30 секунд;
+- ответ анализируется по `success/error`;
+- при `response.success === true` непрозрачный `response.result` записывается в `data-result`;
+- финальная форма собирает все `data-result` и сериализует их в hidden field `actions`;
+- групповой verification имеет отдельный цикл с состоянием `pending`, ограничением времени и защитой от параллельного запроса той же строки.
+
+### Важное изменение оценки Stage 16
+
+Теперь client-side contract описан значительно точнее:
+
+`task action object`
+→ `POST /action/check/{action.id}`
+→ `response.result`
+→ `data-result`
+→ `JSON.stringify(all data-result)`
+→ `POST /event/enter/{event_id}`
+
+Но это всё ещё **OBSERVED client-side flow**, а не стабильный серверный API-контракт.
+
+Неизвестны:
+- реальные `action.id` для авторизованного события;
+- точная структура `action`;
+- полный request body/headers;
+- server-side semantics `success/error/pending`;
+- идемпотентность повторной проверки;
+- точный reward response;
+- серверная обработка hCaptcha.
+
+### Решение
+
+Stage 16 пока не переводится в реализацию HTTP-клиента.
+
+Следующий шаг — получить один реальный авторизованный task instance и безопасно наблюдать обычную проверку в browser runtime. Если network exchange доступен без обхода защиты, зафиксировать request/response как fixture. Только после этого делать минимальный verification adapter.
