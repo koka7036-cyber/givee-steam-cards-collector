@@ -82,6 +82,13 @@ class GiveeBrowserVerifier:
                     message="Givee requires account authentication before verification can continue.",
                 )
 
+            if not await self._task_is_verified(button):
+                return GiveeVerificationResult(
+                    status="FAILED",
+                    verified_tasks=verified,
+                    message=f"Givee did not show a verified state for task {index + 1}.",
+                )
+
             verified += 1
 
         return GiveeVerificationResult(
@@ -109,6 +116,12 @@ class GiveeBrowserVerifier:
         raise PlaywrightTimeoutError(
             f"Givee task verification exceeded {self._timeout_ms} ms"
         )
+
+    async def _task_is_verified(self, button: Locator) -> bool:
+        """Require a visible Givee success state before counting a task."""
+        row = button.locator("xpath=ancestor::*[self::td or self::tr][1]")
+        success_label = row.locator(".label-success")
+        return await success_label.count() > 0 and await success_label.first.is_visible()
 
     async def _login_required(self) -> bool:
         """Detect an authentication redirect without treating it as success."""
