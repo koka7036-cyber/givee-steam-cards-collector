@@ -95,10 +95,14 @@ class GiveeClient:
             if not title:
                 continue
 
+            canonical_url = urljoin(
+                f"{self._base_url}/",
+                f"event/{event_id}",
+            )
             result.append(
                 GiveeEvent(
                     event_id=event_id,
-                    url=absolute_url,
+                    url=canonical_url,
                     title=title,
                 )
             )
