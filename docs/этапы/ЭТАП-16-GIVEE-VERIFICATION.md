@@ -131,6 +131,81 @@ Verification не должен сам выполнять Steam Wishlist.
 
 В runtime-исследовании не выполнялись task actions, получение награды, CAPTCHA или обход anti-bot protection. Никакие искусственные POST/GET запросы не отправлялись.
 
+## Дополнительное runtime-исследование — 17 ноября 2026
+
+Проведено повторное исследование текущей страницы и её browser runtime без выполнения заданий.
+
+### Что подтверждено непосредственно текущим HTML/runtime
+
+1. На странице подключены актуальные frontend assets:
+   - `/assets/js/app.js?id=7448917213214421110`
+   - `/assets/js/bootstrap.js?id=5698882059948802301`
+   - `/assets/js/jquery.min.js?id=8279471429350983503`
+   - `/assets/js/theme.js?id=4112563301023860083`
+   - `/assets/js/vendor.js?id=1749595629022804614`
+
+2. Кнопка получения награды в runtime имеет класс:
+   `submit-event-actions`.
+
+3. В HTML присутствует шаблон формы:
+   `<form class="form-horizontal" id="event-form" action="/en/event/enter/1508" method="post">`
+
+4. Перед отправкой формы в неё должен попасть hidden input:
+   `name="actions"`
+   со значением, формируемым frontend-шаблоном.
+
+5. Форма содержит hCaptcha:
+   `<div class="h-captcha" id="h-captcha" data-sitekey="...">`
+
+6. Кнопка `Get cdkey` находится внутри `event-form` и имеет submit semantics.
+
+7. В runtime обнаружены frontend-функции `submitEventActions` и `event_form`, которые работают с HTML form и вызывают `form.submit()`. Это подтверждает, что reward submission является обычной form submission, а не доказанным AJAX API.
+
+### Новое важное следствие
+
+Для **Reward Engine** теперь доказан реальный публичный form endpoint для события 1508:
+
+`POST /en/event/enter/1508`
+
+с полем:
+
+`actions=<frontend-generated value>`
+
+и обязательным hCaptcha в форме.
+
+Это пока НЕ является доказательством точного значения `actions`, полного server-side payload или успешного reward response.
+
+### Verification и Reward разделены
+
+Текущие наблюдения позволяют чётче разделить два потока:
+
+`task verification / auth flow`
+→ подтверждение обязательных заданий
+
+и отдельно:
+
+`POST /en/event/enter/<event_id>`
+→ reward entry / claim form
+→ hCaptcha
+→ серверная обработка награды.
+
+Нельзя объединять эти операции в один универсальный HTTP-клиент.
+
+### Что осталось неизвестным
+
+- точное значение `actions`;
+- как frontend формирует `actions`;
+- какие task identifiers входят в него;
+- точный ответ `POST /en/event/enter/<event_id>`;
+- reward result / key payload;
+- фактическая последовательность после verification;
+- точный server-side механизм проверки каждой задачи;
+- требуется ли отдельный CSRF token для reward form.
+
+### Следующий контроль
+
+Нужна авторизованная browser-сессия, в которой можно безопасно наблюдать обычный verification flow и, отдельно, обычную отправку reward form. Пока такой сессии нет, код reward/verification не реализуем по догадке.
+
 ## Следующий контроль
 
 Нужен следующий безопасный шаг: получить фактический browser/network exchange обычной verification-операции в авторизованной сессии, если это доступно без обхода защит. Если network contract остаётся недоступен, verification client не реализовывать по догадке.
