@@ -22,12 +22,21 @@ def wishlist_task() -> GiveeTask:
     )
 
 
-def locator(*, count: int, visible: bool = False, child_count: int = 0) -> MagicMock:
+def locator(
+    *, count: int, visible: bool = False, child_count: int = 0,
+    visible_sequence: list[bool] | None = None,
+) -> MagicMock:
     value = MagicMock()
     value.count = AsyncMock(return_value=count)
-    value.is_visible = AsyncMock(return_value=visible)
+    if visible_sequence is None:
+        value.is_visible = AsyncMock(return_value=visible)
+    else:
+        value.is_visible = AsyncMock(side_effect=visible_sequence)
     value.click = AsyncMock()
-    value.locator.return_value = locator(count=child_count) if child_count else MagicMock()
+    child = MagicMock()
+    child.count = AsyncMock(return_value=child_count)
+    child.click = AsyncMock()
+    value.locator.return_value = child
     return value
 
 
@@ -57,10 +66,8 @@ def test_adds_wishlist_and_confirms_success() -> None:
     page.url = "https://store.steampowered.com/app/2792610/"
     page.goto = AsyncMock()
     page.locator.side_effect = [
-        locator(count=1, visible=False),
+        locator(count=1, visible_sequence=[False, True]),
         locator(count=1, visible=True, child_count=1),
-        locator(count=1, visible=False),
-        locator(count=1, visible=True),
     ]
 
     result = asyncio.run(
@@ -103,10 +110,8 @@ def test_unconfirmed_state_does_not_claim_success() -> None:
     page.url = "https://store.steampowered.com/app/2792610/"
     page.goto = AsyncMock()
     page.locator.side_effect = [
-        locator(count=1, visible=False),
-        locator(count=1, visible=True),
-        locator(count=1, visible=False),
-        locator(count=1, visible=False),
+        locator(count=1, visible_sequence=[False, False]),
+        locator(count=1, visible=True, child_count=1),
         locator(count=1, visible=False),
     ]
 
