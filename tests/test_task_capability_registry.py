@@ -60,3 +60,31 @@ def test_no_capability_is_marked_supported_without_a_handler(task_type):
     assert not (
         capability.status == "SUPPORTED" and capability.handler is None
     )
+
+
+def test_assess_preserves_each_task_instance_and_matches_handler():
+    from givee_collector.task_parser import GiveeTaskParser
+
+    tasks = GiveeTaskParser().parse(
+        (
+            "Wishlist this game on Steam store",
+            "Follow this game on Steam",
+            "Wishlist this game on Steam store",
+        ),
+        event_id="1508",
+    )
+
+    assessments = TaskCapabilityRegistry().assess_all(tasks)
+
+    assert [item.task.task_id for item in assessments] == [
+        "1508:1",
+        "1508:2",
+        "1508:3",
+    ]
+    assert [item.capability.handler for item in assessments] == [
+        "SteamWishlistHandler",
+        None,
+        "SteamWishlistHandler",
+    ]
+    assert assessments[0].capability.status == "PARTIALLY_SUPPORTED"
+    assert assessments[1].capability.status == "UNSUPPORTED"
