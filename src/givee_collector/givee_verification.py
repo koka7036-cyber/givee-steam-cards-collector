@@ -11,7 +11,7 @@ import asyncio
 from dataclasses import dataclass
 from typing import Literal
 
-from playwright.async_api import Page, TimeoutError as PlaywrightTimeoutError
+from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
 
 
 VerificationStatus = Literal["SUCCESS", "FAILED", "SKIPPED", "NEEDS_USER_ACTION"]
@@ -31,7 +31,6 @@ class GiveeBrowserVerifier:
 
     TASK_BUTTON_SELECTOR = ".event-action-buttons .glyphicon-refresh"
     CHECKING_SELECTOR = ".event-action-checking .glyphicon-refresh"
-    LOGIN_SELECTOR = 'a[href*="/account/auth"]'
 
     def __init__(
         self,
@@ -91,7 +90,7 @@ class GiveeBrowserVerifier:
             message=f"Givee verification completed for {verified} task(s).",
         )
 
-    async def _wait_for_checking_to_finish(self, button) -> None:
+    async def _wait_for_checking_to_finish(self, button: Locator) -> None:
         """Wait until Givee removes its normal per-task checking indicator."""
         checking = button.locator(
             "xpath=ancestor::*[self::td or self::tr][1]"
@@ -113,4 +112,4 @@ class GiveeBrowserVerifier:
 
     async def _login_required(self) -> bool:
         """Detect an authentication redirect without treating it as success."""
-        return await self._page.locator(self.LOGIN_SELECTOR).count() > 0
+        return "/account/auth" in self._page.url
