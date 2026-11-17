@@ -28,6 +28,7 @@ def locator(*, count: int, visible: bool = False, click=None) -> MagicMock:
     value.count = AsyncMock(return_value=count)
     value.is_visible = AsyncMock(return_value=visible)
     value.click = AsyncMock(side_effect=click)
+    value.locator.return_value = locator(count=0)
     return value
 
 
@@ -60,7 +61,7 @@ async def test_adds_wishlist_and_confirms_success() -> None:
     page.goto = AsyncMock()
     page.locator.side_effect = [
         locator(count=1, visible=False),  # success area before action
-        locator(count=1, visible=True, click=None),  # add area
+        locator(count=1, visible=True),  # add area
         locator(count=1, visible=False),  # add button
         locator(count=1, visible=True),  # success area after click
     ]
