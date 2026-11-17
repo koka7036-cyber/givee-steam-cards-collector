@@ -42,31 +42,34 @@ class GiveeFilterEngine:
         """Return a conservative selection decision for one event."""
         reasons: list[str] = []
 
-        if self._criteria.require_steam and event.steam_app_id is None:
-            reasons.append("steam_app_id_missing")
+        if self._criteria.require_steam:
+            if event.steam_app_id is None:
+                return FilterDecision(
+                    status="SKIPPED",
+                    reasons=("steam_app_id_missing",),
+                )
+            reasons.append("steam_app_id_confirmed")
 
         if self._criteria.require_trading_cards:
             if cards is None:
-                reasons.append("trading_cards_not_checked")
-            elif cards.has_trading_cards is True:
+                return FilterDecision(
+                    status="SKIPPED",
+                    reasons=("trading_cards_not_checked",),
+                )
+            if cards.has_trading_cards is True:
                 reasons.append("steam_trading_cards_confirmed")
             elif cards.has_trading_cards is False:
-                reasons.append("steam_trading_cards_absent")
+                return FilterDecision(
+                    status="SKIPPED",
+                    reasons=("steam_trading_cards_absent",),
+                )
             else:
-                reasons.append("steam_trading_cards_unknown")
+                return FilterDecision(
+                    status="SKIPPED",
+                    reasons=("steam_trading_cards_unknown",),
+                )
 
-        if any(
-            reason in reasons
-            for reason in (
-                "steam_app_id_missing",
-                "steam_trading_cards_absent",
-                "steam_trading_cards_unknown",
-                "trading_cards_not_checked",
-            )
-        ):
-            return FilterDecision(status="SKIPPED", reasons=tuple(reasons))
+        if reasons:
+            return FilterDecision(status="SELECTED", reasons=tuple(reasons))
 
-        if not reasons:
-            return FilterDecision(status="UNKNOWN", reasons=("no_filter_criteria",))
-
-        return FilterDecision(status="SELECTED", reasons=tuple(reasons))
+        return FilterDecision(status="UNKNOWN", reasons=("no_filter_criteria",))
