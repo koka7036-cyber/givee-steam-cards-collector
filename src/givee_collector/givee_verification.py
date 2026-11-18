@@ -13,6 +13,8 @@ from typing import Literal
 
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
 
+from .task_parser import GiveeTask
+
 
 VerificationStatus = Literal["SUCCESS", "FAILED", "SKIPPED", "NEEDS_USER_ACTION"]
 
@@ -42,6 +44,80 @@ class GiveeBrowserVerifier:
         self._page = page
         self._checking_grace_ms = checking_grace_ms
         self._timeout_ms = timeout_ms
+
+    async def verify_task(
+        self,
+        task: GiveeTask,
+        tasks: tuple[GiveeTask, ...],
+    ) -> GiveeVerificationResult:
+        """Verify one concrete task row, including repeated task descriptions.
+
+        The occurrence is calculated from the normalized task list rather than
+        from a hard-coded DOM position. This keeps repeated Wishlist rows
+        addressable while preserving the same visible Givee click flow.
+        """
+        matching_tasks = [
+            item for item in tasks
+            if item.source_description == task.source_description
+        ]
+        if task not in matching_tasks:
+            return GiveeVerificationResult(
+                status="FAILED",
+                verified_tasks=0,
+                message=f"Task {task.task_id} is not present in the supplied task list.",
+            )
+
+        occurrence = matching_tasks.index(task)
+        rows = self._page.locator("tr").filter(
+            has_text=task.source_description
+        )
+        if await rows.count() <= occurrence:
+            return GiveeVerificationResult(
+                status="FAILED",
+                verified_tasks=0,
+                message=f"Givee task row not found for task {task.task_id}.",
+            )
+
+        row = rows.nth(occurrence)
+        button = row.locator(self.TASK_BUTTON_SELECTOR)
+        if await button.count() == 0 or not await button.is_visible():
+            return GiveeVerificationResult(
+                status="SKIPPED",
+                verified_tasks=0,
+                message=f"Givee verification button is unavailable for task {task.task_id}.",
+            )
+
+        await button.click()
+        await asyncio.sleep(self._checking_grace_ms / 1000)
+
+        try:
+            await self._wait_for_checking_to_finish(button)
+        except PlaywrightTimeoutError:
+            return GiveeVerificationResult(
+                status="FAILED",
+                verified_tasks=0,
+                message=f"Givee verification timed out for task {task.task_id}.",
+            )
+
+        if await self._login_required():
+            return GiveeVerificationResult(
+                status="NEEDS_USER_ACTION",
+                verified_tasks=0,
+                message="Givee requires account authentication before verification can continue.",
+            )
+
+        if not await self._task_is_verified(button):
+            return GiveeVerificationResult(
+                status="FAILED",
+                verified_tasks=0,
+                message=f"Givee did not show a verified state for task {task.task_id}.",
+            )
+
+        return GiveeVerificationResult(
+            status="SUCCESS",
+            verified_tasks=1,
+            message=f"Givee verification completed for task {task.task_id}.",
+        )
 
     async def verify_all(self) -> GiveeVerificationResult:
         """Click all currently available Givee verification buttons."""
