@@ -38,9 +38,11 @@ class FakeVerifier:
     def __init__(self, result: GiveeVerificationResult, calls: list[str]) -> None:
         self.result = result
         self.calls = calls
+        self.task_contexts: list[tuple[GiveeTask, tuple[GiveeTask, ...]]] = []
 
-    async def verify_all(self):
+    async def verify_task(self, task, tasks):
         self.calls.append("givee")
+        self.task_contexts.append((task, tasks))
         return self.result
 
 
@@ -154,3 +156,43 @@ def test_cycle_propagates_givee_user_action_requirement() -> None:
 
     assert result.status == "NEEDS_USER_ACTION"
     assert result.reason.startswith("givee_stage:")
+
+
+def test_cycle_preserves_explicit_empty_task_list() -> None:
+    steam = FakeSteamHandler(
+        TaskExecutionResult(
+            task_id="1508:5",
+            status="SUCCESS",
+            reason="added_to_wishlist",
+        )
+    )
+    verifier: FakeVerifier | None = None
+
+    def verifier_factory(page):
+        nonlocal verifier
+        verifier = FakeVerifier(
+            GiveeVerificationResult("SUCCESS", 1, "ok"),
+            [],
+        )
+        return verifier
+
+    task = wishlist_task()
+    result = asyncio.run(
+        SteamWishlistCycleRunner(
+            steam_handler=steam,
+            givee_verifier_factory=verifier_factory,
+        ).run(
+            task=task,
+            steam_page=SimpleNamespace(),
+            givee_page=SimpleNamespace(),
+            steam_context=SteamWishlistTaskContext(
+                app_id=2792610,
+                store_url="https://store.steampowered.com/app/2792610/",
+            ),
+            all_tasks=(),
+        )
+    )
+
+    assert result.status == "SUCCESS"
+    assert verifier is not None
+    assert verifier.task_contexts == [(task, ())]
