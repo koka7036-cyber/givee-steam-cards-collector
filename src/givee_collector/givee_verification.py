@@ -34,6 +34,7 @@ class GiveeBrowserVerifier:
     TASK_BUTTON_SELECTOR = ".event-action-buttons .glyphicon-refresh"
     TASK_ROW_SELECTOR = ".event-actions tr"
     CHECKING_SELECTOR = ".event-action-checking .glyphicon-refresh"
+    RESULT_SELECTOR = "[data-result]"
 
     def __init__(
         self,
@@ -173,6 +174,15 @@ class GiveeBrowserVerifier:
             verified_tasks=verified,
             message=f"Givee verification completed for {verified} task(s).",
         )
+
+    async def collect_action_results(self) -> list[str]:
+        """Collect the opaque data-result values prepared by Givee's frontend."""
+        values = await self._page.locator(self.RESULT_SELECTOR).evaluate_all(
+            """elements => elements
+                .map(element => element.getAttribute('data-result'))
+                .filter(value => value !== null && value !== '')"""
+        )
+        return [str(value) for value in values]
 
     async def _wait_for_checking_to_finish(self, button: Locator) -> None:
         """Wait until Givee removes its normal per-task checking indicator."""
