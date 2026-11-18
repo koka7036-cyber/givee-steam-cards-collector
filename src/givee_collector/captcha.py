@@ -20,11 +20,15 @@ CaptchaProviderStatus = str
 
 @dataclass(frozen=True)
 class CaptchaRequest:
-    """Describe a CAPTCHA challenge without containing provider credentials."""
+    """Describe a token-based CAPTCHA challenge."""
 
     site_key: str
     page_url: str
     challenge_type: str
+    action: str | None = None
+    min_score: float | None = None
+    enterprise: bool = False
+    api_domain: str | None = None
 
 
 @dataclass(frozen=True)
@@ -47,10 +51,17 @@ class CaptchaProvider(Protocol):
 
 
 class TwoCaptchaProvider:
-    """2Captcha API v2 adapter for token-based Givee CAPTCHA flows."""
+    """2Captcha API v2 adapter for token-based CAPTCHA flows."""
 
     name = "2captcha"
     api_url = "https://api.2captcha.com"
+
+    _TASK_TYPES = {
+        "hcaptcha": "HCaptchaTaskProxyless",
+        "recaptcha-v2": "RecaptchaV2TaskProxyless",
+        "recaptcha-v2-enterprise": "RecaptchaV2EnterpriseTaskProxyless",
+        "recaptcha-v3": "RecaptchaV3TaskProxyless",
+    }
 
     def __init__(
         self,
@@ -76,7 +87,8 @@ class TwoCaptchaProvider:
             )
 
         challenge_type = request.challenge_type.lower()
-        if challenge_type != "hcaptcha":
+        task_type = self._TASK_TYPES.get(challenge_type)
+        if task_type is None:
             return CaptchaResult(
                 status="UNSUPPORTED",
                 token=None,
@@ -84,13 +96,27 @@ class TwoCaptchaProvider:
                 error_code=f"unsupported_challenge_type:{challenge_type}",
             )
 
+        task = {
+            "type": task_type,
+            "websiteURL": request.page_url,
+            "websiteKey": request.site_key,
+        }
+
+        if challenge_type == "recaptcha-v3":
+            task["minScore"] = request.min_score or 0.3
+            if request.action:
+                task["pageAction"] = request.action
+            if request.enterprise:
+                task["isEnterprise"] = True
+            if request.api_domain:
+                task["apiDomain"] = request.api_domain
+
+        elif challenge_type == "recaptcha-v2-enterprise":
+            task["isInvisible"] = False
+
         payload = {
             "clientKey": self._api_key,
-            "task": {
-                "type": "HCaptchaTaskProxyless",
-                "websiteURL": request.page_url,
-                "websiteKey": request.site_key,
-            },
+            "task": task,
         }
 
         client = self._http_client or httpx.Client(
@@ -154,8 +180,10 @@ class TwoCaptchaProvider:
                     continue
 
                 solution = result_data.get("solution") or {}
-                token = solution.get("token") or solution.get(
-                    "hCaptchaResponse"
+                token = (
+                    solution.get("token")
+                    or solution.get("hCaptchaResponse")
+                    or solution.get("gRecaptchaResponse")
                 )
                 if not token:
                     return CaptchaResult(
