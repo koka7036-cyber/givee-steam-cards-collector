@@ -65,3 +65,53 @@ def test_objects_are_isolated_by_unique_dek_and_object_id() -> None:
 
     assert first.object_id != second.object_id
     assert first.wrapped_dek != second.wrapped_dek
+
+
+def test_persistent_vault_round_trip(tmp_path) -> None:
+    vault = VaultCore.create("master-password")
+    vault.import_mafile(
+        {
+            **SYNTHETIC_MAFILE,
+            "account_name": "echo_base_009",
+            "steamid": "76561198656404719",
+        },
+        steam_id64="76561198656404719",
+    )
+    path = tmp_path / "vault.json"
+    vault.save_to(path)
+
+    raw = path.read_text(encoding="utf-8")
+    assert "synthetic-shared-secret" not in raw
+    assert "echo_base_009" not in raw
+
+    reopened = VaultCore.load_from(path, "master-password")
+    assert reopened.get_account("76561198656404719") is not None
+    assert reopened.read_account("76561198656404719") == {
+        **SYNTHETIC_MAFILE,
+        "account_name": "echo_base_009",
+        "steamid": "76561198656404719",
+    }
+
+
+def test_persistent_vault_rejects_wrong_password(tmp_path) -> None:
+    vault = VaultCore.create("master-password")
+    path = tmp_path / "vault.json"
+    vault.save_to(path)
+
+    with pytest.raises(VaultAuthenticationError):
+        VaultCore.load_from(path, "wrong-password")
+
+
+def test_persistent_vault_detects_missing_object(tmp_path) -> None:
+    vault = VaultCore.create("master-password")
+    vault.import_mafile(SYNTHETIC_MAFILE, steam_id64="76561198000000000")
+    path = tmp_path / "vault.json"
+    vault.save_to(path)
+
+    payload = __import__("json").loads(path.read_text(encoding="utf-8"))
+    object_id = payload["accounts"]["76561198000000000"]["object_id"]
+    del payload["objects"][object_id]
+    path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+
+    with pytest.raises(VaultIntegrityError):
+        VaultCore.load_from(path, "master-password")
