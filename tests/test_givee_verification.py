@@ -97,76 +97,99 @@ def wishlist_task(
 
 
 def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
-    first_row = MagicMock()
-    second_row = MagicMock()
+    class FakeSuccessLocator:
+        def __init__(self, success: bool) -> None:
+            self.success = success
 
-    first_button = MagicMock()
-    first_button.count = AsyncMock(return_value=1)
-    first_button.is_visible = AsyncMock(return_value=True)
-    first_button.click = AsyncMock()
+        async def count(self) -> int:
+            return 1 if self.success else 0
 
-    first_ancestor = MagicMock()
-    first_checking = MagicMock()
-    first_checking.count = AsyncMock(return_value=0)
-    first_checking.first.is_visible = AsyncMock(return_value=False)
-    first_success = MagicMock()
-    first_success.count = AsyncMock(return_value=0)
+        async def is_visible(self) -> bool:
+            return self.success
 
-    def first_ancestor_locator(selector: str) -> MagicMock:
-        if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
-            return first_checking
-        if selector == ".label-success":
-            return first_success
-        raise AssertionError(f"unexpected selector: {selector}")
+    class FakeCheckingLocator:
+        async def count(self) -> int:
+            return 0
 
-    first_ancestor.locator.side_effect = first_ancestor_locator
-    first_button.locator.return_value = first_ancestor
+        @property
+        def first(self) -> "FakeCheckingLocator":
+            return self
 
-    second_button = MagicMock()
-    second_button.count = AsyncMock(return_value=1)
-    second_button.is_visible = AsyncMock(return_value=True)
-    second_button.click = AsyncMock()
+        async def is_visible(self) -> bool:
+            return False
 
-    second_ancestor = MagicMock()
-    second_checking = MagicMock()
-    second_checking.count = AsyncMock(return_value=0)
-    second_checking.first.is_visible = AsyncMock(return_value=False)
-    second_success = MagicMock()
-    second_success.count = AsyncMock(return_value=1)
-    second_success.is_visible = AsyncMock(return_value=True)
+    class FakeAncestor:
+        def __init__(self, success: bool) -> None:
+            self.success = success
 
-    def second_ancestor_locator(selector: str) -> MagicMock:
-        if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
-            return second_checking
-        if selector == ".label-success":
-            return second_success
-        raise AssertionError(f"unexpected selector: {selector}")
+        def locator(self, selector: str):
+            if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
+                return FakeCheckingLocator()
+            if selector == ".label-success":
+                return FakeSuccessLocator(self.success)
+            raise AssertionError(f"unexpected selector: {selector}")
 
-    second_ancestor.locator.side_effect = second_ancestor_locator
-    second_button.locator.return_value = second_ancestor
+    class FakeButton:
+        def __init__(self, success: bool) -> None:
+            self.success = success
+            self.clicked = False
 
-    first_row.locator.return_value = first_button
-    second_row.locator.return_value = second_button
+        async def count(self) -> int:
+            return 1
 
-    rows = MagicMock()
-    rows.count = AsyncMock(return_value=2)
-    rows.nth.side_effect = [first_row, second_row]
+        async def is_visible(self) -> bool:
+            return True
 
-    page = MagicMock()
-    page.url = "https://givee.club/en/event/1508"
-    page.locator.return_value.filter.return_value = rows
+        async def click(self) -> None:
+            self.clicked = True
 
-    verifier = GiveeBrowserVerifier(page, checking_grace_ms=0)
+        def locator(self, selector: str) -> FakeAncestor:
+            assert selector == "xpath=ancestor::*[self::td or self::tr][1]"
+            return FakeAncestor(self.success)
+
+    class FakeRow:
+        def __init__(self, success: bool) -> None:
+            self.button = FakeButton(success)
+
+        def locator(self, selector: str) -> FakeButton:
+            assert selector == GiveeBrowserVerifier.TASK_BUTTON_SELECTOR
+            return self.button
+
+    class FakeRows:
+        def __init__(self) -> None:
+            self.items = [FakeRow(False), FakeRow(True)]
+            self.selected_index: int | None = None
+
+        async def count(self) -> int:
+            return len(self.items)
+
+        def nth(self, index: int) -> FakeRow:
+            self.selected_index = index
+            return self.items[index]
+
+    class FakePage:
+        url = "https://givee.club/en/event/1508"
+
+        def __init__(self, rows: FakeRows) -> None:
+            self.rows = rows
+
+        def locator(self, selector: str):
+            assert selector == GiveeBrowserVerifier.TASK_ROW_SELECTOR
+            return self
+
+        def filter(self, *, has_text: str) -> FakeRows:
+            assert has_text == "Wishlist this game on Steam store"
+            return self.rows
 
     first = wishlist_task("1508:5")
     second = wishlist_task("1508:7")
-    tasks = (first, second)
+    rows = FakeRows()
+    verifier = GiveeBrowserVerifier(FakePage(rows), checking_grace_ms=0)
 
-    result = asyncio.run(verifier.verify_task(second, tasks))
+    result = asyncio.run(verifier.verify_task(second, (first, second)))
 
     assert result.status == "SUCCESS"
     assert result.verified_tasks == 1
-    page.locator.assert_called_once_with(GiveeBrowserVerifier.TASK_ROW_SELECTOR)
-    rows.nth.assert_called_once_with(1)
-    second_button.click.assert_awaited_once()
-    first_button.click.assert_not_awaited()
+    assert rows.selected_index == 1
+    assert rows.items[0].button.clicked is False
+    assert rows.items[1].button.clicked is True
