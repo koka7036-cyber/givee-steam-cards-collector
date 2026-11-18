@@ -14,7 +14,8 @@ from typing import Literal
 
 from playwright.async_api import Page, TimeoutError as PlaywrightTimeoutError
 
-from .captcha import CaptchaProvider, CaptchaRequest
+from .captcha import CaptchaProvider
+from .captcha_browser import solve_page_captcha
 
 
 RewardStatus = Literal["SUCCESS", "FAILED", "SKIPPED", "NEEDS_USER_ACTION"]
@@ -36,7 +37,6 @@ class GiveeRewardSubmitter:
 
     FORM_SELECTOR = "#event-form"
     ACTIONS_SELECTOR = "input[name='actions']"
-    CAPTCHA_SELECTOR = "#h-captcha[data-sitekey]"
     SUBMIT_SELECTOR = "#submitEventActions"
 
     def __init__(
@@ -65,62 +65,25 @@ class GiveeRewardSubmitter:
                 message="Givee reward form was not found.",
             )
 
-        captcha = self._page.locator(self.CAPTCHA_SELECTOR)
-        if await captcha.count() == 0:
-            return GiveeRewardResult(
-                status="NEEDS_USER_ACTION",
-                event_id=event_id,
-                message="Givee hCaptcha widget was not found on the reward form.",
-            )
-
-        site_key = await captcha.first.get_attribute("data-sitekey")
-        if not site_key:
-            return GiveeRewardResult(
-                status="NEEDS_USER_ACTION",
-                event_id=event_id,
-                message="Givee hCaptcha sitekey is missing.",
-            )
-
-        actions_value = json.dumps(
-            action_results,
-            ensure_ascii=False,
-            separators=(",", ":"),
+        captcha_result = await solve_page_captcha(
+            self._page,
+            self._captcha_provider,
+            timeout_ms=self._timeout_ms,
         )
 
-        actions_field = self._page.locator(self.ACTIONS_SELECTOR)
-        if await actions_field.count() == 0:
-            return GiveeRewardResult(
-                status="NEEDS_USER_ACTION",
-                event_id=event_id,
-                message="Givee reward form has no actions field.",
-            )
-
-        await actions_field.first.fill(actions_value)
-
-        captcha_result = await asyncio.to_thread(
-            self._captcha_provider.solve,
-            CaptchaRequest(
-                site_key=site_key,
-                page_url=self._page.url,
-                challenge_type="hcaptcha",
-            ),
-        )
-
-        if captcha_result.status != "SUCCESS" or not captcha_result.token:
+        if captcha_result.status != "SUCCESS":
             return GiveeRewardResult(
                 status=(
                     "NEEDS_USER_ACTION"
-                    if captcha_result.status in {"NOT_CONFIGURED", "UNSUPPORTED"}
+                    if captcha_result.status in {"SKIPPED", "NOT_CONFIGURED", "UNSUPPORTED"}
                     else "FAILED"
                 ),
                 event_id=event_id,
                 message=(
-                    "Givee CAPTCHA provider did not return a usable token: "
-                    f"{captcha_result.error_code or captcha_result.status}."
+                    "Givee CAPTCHA was not solved: "
+                    f"{captcha_result.message}."
                 ),
             )
-
-        await self._inject_captcha_token(captcha_result.token)
 
         submit_button = self._page.locator(self.SUBMIT_SELECTOR)
         if await submit_button.count() == 0:
