@@ -396,3 +396,20 @@ data-result → JSON actions → POST /en/event/enter/{event_id} → hCaptcha �
 Это важно: текущий wishlist-cycle умеет полноценно выполнить только Steam Wishlist task. Event #1508 содержит несколько других обязательных task types. Поэтому один Wishlist success не должен ошибочно превращаться в успешное получение награды.
 
 Таким образом, инфраструктура reward + 2Captcha уже подготовлена, но настоящий полный E2E reward cycle будет тестироваться только после того, как все необходимые task handlers дадут data-result для выбранной раздачи.
+
+
+## 18.11.2026 — 2Captcha расширен на общие browser CAPTCHA точки
+
+По решению проекта 2Captcha используется не только для reward submission, но как общий provider для обнаруженных token-based CAPTCHA.
+
+Добавлено:
+- hcaptcha → HCaptchaTaskProxyless;
+- recaptcha-v2 → RecaptchaV2TaskProxyless;
+- recaptcha-v2-enterprise → RecaptchaV2EnterpriseTaskProxyless;
+- recaptcha-v3 → RecaptchaV3TaskProxyless с поддержкой action/minScore/enterprise/apiDomain;
+- общий browser helper captcha_browser.py, который обнаруживает поддерживаемый widget на текущей странице и инжектирует полученный token в стандартные response fields;
+- применение helper в Givee auth, Steam auth, Givee verification и reward submission.
+
+API key остаётся только runtime configuration через CAPTCHA_API_KEY. Ключ и CAPTCHA token не записываются в GitHub или обычные логи.
+
+Важно: это не заменяет обязательную ручную обработку SMS/phone verification и других неподдерживаемых обязательных проверок.
