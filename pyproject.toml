@@ -24,6 +24,9 @@ givee-collector = "givee_collector.app:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "integration: tests that require external services or live browser state",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
