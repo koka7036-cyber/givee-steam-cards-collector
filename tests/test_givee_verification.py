@@ -1,6 +1,8 @@
 import asyncio
+from unittest.mock import AsyncMock, MagicMock
 
 from givee_collector.givee_verification import GiveeBrowserVerifier
+from givee_collector.task_parser import GiveeTask
 
 
 def test_verification_uses_observed_givee_task_selector() -> None:
@@ -79,12 +81,10 @@ def test_task_is_verified_requires_visible_success_label() -> None:
     assert asyncio.run(verifier._task_is_verified(FakeButton(False))) is False
 
 
-from unittest.mock import AsyncMock, MagicMock
-
-from givee_collector.task_parser import GiveeTask
-
-
-def wishlist_task(task_id: str, description: str = "Wishlist this game on Steam store") -> GiveeTask:
+def wishlist_task(
+    task_id: str,
+    description: str = "Wishlist this game on Steam store",
+) -> GiveeTask:
     return GiveeTask(
         task_id=task_id,
         type="STEAM_WISHLIST",
@@ -126,7 +126,6 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
 
     page = MagicMock()
     page.url = "https://givee.club/en/event/1508"
-    page.locator.assert_called_once_with(GiveeBrowserVerifier.TASK_ROW_SELECTOR)
     page.locator.return_value.filter.return_value = rows
 
     verifier = GiveeBrowserVerifier(page, checking_grace_ms=0)
@@ -139,6 +138,7 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
 
     assert result.status == "SUCCESS"
     assert result.verified_tasks == 1
+    page.locator.assert_called_once_with(GiveeBrowserVerifier.TASK_ROW_SELECTOR)
     rows.nth.assert_called_once_with(1)
     second_button.click.assert_awaited_once()
     first_button.click.assert_not_awaited()
