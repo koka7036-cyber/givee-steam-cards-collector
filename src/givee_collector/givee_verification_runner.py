@@ -212,6 +212,18 @@ async def run_wishlist_cycle(
                     )
 
             event_id = target_url.rstrip("/").split("/event/")[-1]
+            try:
+                await givee_page.locator(
+                    ".event-actions .event-action-label"
+                ).first.wait_for(timeout=timeout_ms)
+            except Exception as exc:
+                return _cycle_needs_user_action(
+                    "Givee event action rows were not available after "
+                    f"{timeout_ms} ms. Current URL: {givee_page.url}. "
+                    f"Page title: {await givee_page.title()!r}. "
+                    f"Reason: {type(exc).__name__}."
+                )
+
             analysis = await GiveeEventAnalyzer().analyze(
                 givee_page, event_id=event_id
             )
@@ -227,6 +239,16 @@ async def run_wishlist_cycle(
                 task for task in tasks if task.type == "STEAM_WISHLIST"
             ]
             if len(wishlist_tasks) < wishlist_occurrence:
+                task_summary = ", ".join(
+                    f"{task.task_id}:{task.type}:{task.source_description!r}"
+                    for task in tasks
+                )
+                print(
+                    "Givee task diagnostic: "
+                    f"current_url={givee_page.url!r}; "
+                    f"task_count={len(tasks)}; "
+                    f"tasks=[{task_summary}]"
+                )
                 return _cycle_needs_user_action(
                     f"Wishlist occurrence {wishlist_occurrence} was not found on the event page."
                 )
