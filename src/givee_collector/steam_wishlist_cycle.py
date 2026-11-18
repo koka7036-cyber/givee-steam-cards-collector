@@ -79,9 +79,10 @@ class SteamWishlistCycleRunner:
                 reason=f"steam_stage:{steam_result.reason}",
             )
 
+        task_context = all_tasks if all_tasks is not None else (task,)
         givee_result = await self._givee_verifier_factory(givee_page).verify_task(
             task,
-            all_tasks or (task,),
+            task_context,
         )
 
         if givee_result.status == "SUCCESS":
