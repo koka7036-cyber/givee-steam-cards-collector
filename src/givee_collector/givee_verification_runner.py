@@ -15,7 +15,11 @@ from urllib.parse import urlparse
 
 from playwright.async_api import Page, async_playwright
 
+from .event_analyzer import GiveeEventAnalyzer
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
+from .steam_wishlist_cycle import SteamWishlistCycleRunner, SteamWishlistCycleResult
+from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
+from .task_parser import GiveeTaskParser
 
 
 def validate_givee_url(url: str) -> str:
@@ -135,6 +139,115 @@ async def run_verification(
             await context.close()
 
 
+
+async def run_wishlist_cycle(
+    *,
+    event_url: str,
+    profile_dir: Path,
+    wishlist_occurrence: int = 1,
+    headless: bool = False,
+    timeout_ms: int = 30_000,
+    wait_for_login: bool = False,
+) -> SteamWishlistCycleResult:
+    """Run one real Steam Wishlist -> Givee verification cycle."""
+    if wishlist_occurrence < 1:
+        raise ValueError("wishlist_occurrence must be >= 1")
+
+    target_url = validate_event_url(event_url)
+    profile_dir.mkdir(parents=True, exist_ok=True)
+
+    async with async_playwright() as playwright:
+        context = await playwright.chromium.launch_persistent_context(
+            user_data_dir=str(profile_dir),
+            headless=headless,
+            channel="chrome",
+        )
+
+        try:
+            givee_page = await context.new_page()
+            await givee_page.goto(target_url, wait_until="domcontentloaded")
+
+            if "/account/auth" in givee_page.url:
+                if not wait_for_login or headless:
+                    return _cycle_needs_user_action(
+                        "Givee requires authentication before the Wishlist cycle can start."
+                    )
+                authenticated = await wait_for_manual_auth(
+                    givee_page, timeout_ms=timeout_ms
+                )
+                if not authenticated:
+                    return _cycle_needs_user_action(
+                        f"Manual Givee authentication did not complete within {timeout_ms} ms."
+                    )
+
+            event_id = target_url.rstrip("/").split("/event/")[-1]
+            analysis = await GiveeEventAnalyzer().analyze(
+                givee_page, event_id=event_id
+            )
+            if not analysis.steam_app_id or not analysis.steam_store_url:
+                return _cycle_needs_user_action(
+                    "Givee event has no single resolved Steam AppID/store URL."
+                )
+
+            tasks = GiveeTaskParser().parse(
+                analysis.tasks, event_id=analysis.event_id
+            )
+            wishlist_tasks = [
+                task for task in tasks if task.type == "STEAM_WISHLIST"
+            ]
+            if len(wishlist_tasks) < wishlist_occurrence:
+                return _cycle_needs_user_action(
+                    f"Wishlist occurrence {wishlist_occurrence} was not found on the event page."
+                )
+
+            task = wishlist_tasks[wishlist_occurrence - 1]
+            steam_page = await context.new_page()
+            await steam_page.goto(
+                analysis.steam_store_url, wait_until="domcontentloaded"
+            )
+
+            if "/login" in steam_page.url.lower():
+                if not wait_for_login or headless:
+                    return _cycle_needs_user_action(
+                        "Steam requires authentication before the Wishlist cycle can continue."
+                    )
+                authenticated = await wait_for_manual_auth(
+                    steam_page, timeout_ms=timeout_ms
+                )
+                if not authenticated:
+                    return _cycle_needs_user_action(
+                        f"Manual Steam authentication did not complete within {timeout_ms} ms."
+                    )
+
+            return await SteamWishlistCycleRunner().run(
+                task=task,
+                steam_page=steam_page,
+                givee_page=givee_page,
+                steam_context=SteamWishlistTaskContext(
+                    app_id=analysis.steam_app_id,
+                    store_url=analysis.steam_store_url,
+                ),
+                all_tasks=tasks,
+            )
+        finally:
+            await context.close()
+
+
+def _cycle_needs_user_action(message: str) -> SteamWishlistCycleResult:
+    """Create a conservative result when a runtime precondition blocks execution."""
+    steam_result = TaskExecutionResult(
+        task_id="runtime",
+        status="NEEDS_USER_ACTION",
+        reason="runtime_precondition",
+    )
+    return SteamWishlistCycleResult(
+        task_id="runtime",
+        status="NEEDS_USER_ACTION",
+        steam_result=steam_result,
+        givee_result=None,
+        reason=message,
+    )
+
 def main() -> int:
     """Run one explicit Givee browser cycle from the command line."""
     parser = argparse.ArgumentParser(
@@ -145,6 +258,7 @@ def main() -> int:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--event-url")
     group.add_argument("--start-url")
+    group.add_argument("--wishlist-cycle-event-url")
 
     parser.add_argument("--profile-dir", required=True)
     parser.add_argument("--headless", action="store_true")
@@ -152,6 +266,22 @@ def main() -> int:
     parser.add_argument("--timeout-ms", type=int, default=30_000)
 
     args = parser.parse_args()
+
+    if args.wishlist_cycle_event_url is not None:
+        result = asyncio.run(
+            run_wishlist_cycle(
+                event_url=args.wishlist_cycle_event_url,
+                profile_dir=Path(args.profile_dir),
+                headless=args.headless,
+                timeout_ms=args.timeout_ms,
+                wait_for_login=args.wait_for_login,
+            )
+        )
+        print(
+            f"{result.status}: {result.reason} "
+            f"(task_id={result.task_id})"
+        )
+        return 0 if result.status in {"SUCCESS", "SKIPPED"} else 1
 
     result = asyncio.run(
         run_verification(
