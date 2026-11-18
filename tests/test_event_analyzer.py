@@ -31,13 +31,13 @@ class FakeLocator:
 
 
 class FakePage:
-    def __init__(self, title, body, steam_url=None, steamdb_url=None, task_rows=None):
+    def __init__(self, title, body, steam_url=None, steamdb_url=None, task_labels=None):
         self._title = title
         self._body = body
         self.url = "https://givee.club/en/event/1515"
         self.steam_url = steam_url
         self.steamdb_url = steamdb_url
-        self.task_rows = task_rows or []
+        self.task_labels = task_labels or []
 
     async def title(self):
         return self._title
@@ -55,48 +55,9 @@ class FakePage:
             )
         if selector == "body":
             return FakeLocator(texts=[self._body], counts=1)
-        if selector == "table tr":
-            return FakeRowsLocator(self.task_rows)
+        if selector == ".event-actions tr .event-action-label":
+            return FakeLocator(texts=self.task_labels)
         raise AssertionError(f"Unexpected selector: {selector}")
-
-
-class FakeRowsLocator:
-    def __init__(self, rows):
-        self.rows = rows
-
-    async def count(self):
-        return len(self.rows)
-
-    def nth(self, index):
-        return FakeRowLocator(self.rows[index])
-
-
-class FakeRowLocator:
-    def __init__(self, cells):
-        self.cells = cells
-
-    def locator(self, selector):
-        assert selector == "td"
-        return FakeCellsLocator(self.cells)
-
-
-class FakeCellsLocator:
-    def __init__(self, cells):
-        self.cells = cells
-
-    async def count(self):
-        return len(self.cells)
-
-    def nth(self, index):
-        return FakeCellLocator(self.cells[index])
-
-
-class FakeCellLocator:
-    def __init__(self, text):
-        self.text = text
-
-    async def inner_text(self):
-        return self.text
 
 
 def test_analyzer_extracts_promo_steam_game_and_tasks():
@@ -112,10 +73,10 @@ def test_analyzer_extracts_promo_steam_game_and_tasks():
         ),
         steam_url="https://store.steampowered.com/app/1948450",
         steamdb_url="https://steamdb.info/app/1948450",
-        task_rows=[
-            ["", "Confirm account email", ""],
-            ["", "Have 1+ profile level on Steam", ""],
-            ["", "Wishlist this game on Steam store", ""],
+        task_labels=[
+            "Confirm account email",
+            "Have 1+ profile level on Steam",
+            "Wishlist this game on Steam store",
         ],
     )
 
@@ -137,6 +98,32 @@ def test_analyzer_extracts_promo_steam_game_and_tasks():
     assert result.tasks == (
         "Confirm account email",
         "Have 1+ profile level on Steam",
+        "Wishlist this game on Steam store",
+    )
+
+
+def test_analyzer_preserves_repeated_wishlist_tasks():
+    page = FakePage(
+        title="3000x Stickman Killing Zombie - Free Steam cd keys giveaway",
+        body="3000 Steam cdkeys for \"Stickman Killing Zombie\"",
+        steam_url="https://store.steampowered.com/app/2792610",
+        task_labels=[
+            "Wishlist this game on Steam store",
+            "Follow this game on Steam",
+            "Wishlist this game on Steam store",
+            "Wishlist this game on Steam store",
+        ],
+    )
+
+    result = asyncio.run(
+        GiveeEventAnalyzer().analyze(page, event_id="1508")
+    )
+
+    assert result.tasks.count("Wishlist this game on Steam store") == 3
+    assert result.tasks == (
+        "Wishlist this game on Steam store",
+        "Follow this game on Steam",
+        "Wishlist this game on Steam store",
         "Wishlist this game on Steam store",
     )
 
