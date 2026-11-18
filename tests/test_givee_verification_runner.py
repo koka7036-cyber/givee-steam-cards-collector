@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from givee_collector.givee_verification_runner import (
+    event_id_from_url,
     run_verification,
     run_wishlist_cycle,
     validate_event_url,
@@ -38,6 +39,28 @@ def test_validate_event_url_rejects_non_event_targets(url: str) -> None:
         validate_event_url(url)
 
 
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://givee.club/en/event/1508", "1508"),
+        ("https://givee.club/ru/event/1515", "1515"),
+        ("https://givee.club/en/account/auth", None),
+        ("https://givee.club/en", None),
+    ],
+)
+def test_event_id_from_url(url: str, expected: str | None) -> None:
+    assert event_id_from_url(url) == expected
+
+
+def test_redirected_event_id_can_be_detected_before_analysis() -> None:
+    target = "https://givee.club/en/event/1362"
+    observed = "https://givee.club/ru/event/1515"
+
+    assert event_id_from_url(target) == "1362"
+    assert event_id_from_url(observed) == "1515"
+    assert event_id_from_url(observed) != event_id_from_url(target)
+
+
 def test_profile_dir_is_path_only_and_not_secret_material() -> None:
     profile = Path("/tmp/givee-account-1")
     assert profile.name == "givee-account-1"
@@ -66,7 +89,6 @@ def test_wishlist_cycle_rejects_zero_occurrence() -> None:
         )
 
 
-
 class _FakePage:
     def __init__(self, url: str) -> None:
         self.url = url
@@ -74,7 +96,7 @@ class _FakePage:
 
 def test_steam_auth_wait_accepts_login_exit() -> None:
     page = _FakePage("https://store.steampowered.com/login/")
-    
+
     async def change_url() -> None:
         await asyncio.sleep(0.002)
         page.url = "https://store.steampowered.com/app/2792610/"
