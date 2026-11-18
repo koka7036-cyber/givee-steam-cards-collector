@@ -35,7 +35,18 @@ Vault Object ID and import/session status should be added here only after the lo
 - Account identity recorded: YES
 - SteamID64 verified from supplied MaFile: YES
 - MaFile stored in GitHub: NO (intentional)
-- Imported into project Vault: PENDING
+- Imported into project Vault: PENDING — persistent Vault + CLI path now implemented; local import not yet executed
 - Runtime authentication integrated with Givee runner: PENDING
 - Givee Account ID: UNKNOWN / not yet recorded
 
+
+
+## Vault implementation status — 18.11.2026
+
+The project now has a persistent encrypted Vault file format and a CLI import path. The real MaFile for this account has **not** been copied to GitHub and has **not** been claimed as imported until the local import/unlock round-trip is actually executed.
+
+Expected local command:
+
+givee-collector vault-import-mafile <path-to-echo_base_009.mafile> <path-to-vault>
+
+The command asks for the Vault master password interactively and does not accept it as a command-line argument.
