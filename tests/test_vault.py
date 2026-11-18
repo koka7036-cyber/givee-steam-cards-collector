@@ -130,3 +130,33 @@ def test_persistent_vault_detects_tampered_manifest(tmp_path) -> None:
 
     with pytest.raises(VaultIntegrityError):
         VaultCore.load_from(path, "master-password")
+
+
+def test_cli_imports_mafile_into_persistent_vault(tmp_path, monkeypatch, capsys) -> None:
+    from givee_collector.app import main
+
+    mafile = tmp_path / "echo_base_009.mafile"
+    vault = tmp_path / "vault.json"
+    mafile.write_text(
+        __import__("json").dumps(
+            {
+                **SYNTHETIC_MAFILE,
+                "account_name": "echo_base_009",
+                "steamid": "76561198656404719",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("getpass.getpass", lambda prompt: "master-password")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["givee-collector", "vault-import-mafile", str(mafile), str(vault)],
+    )
+
+    assert main() == 0
+    output = capsys.readouterr().out
+    assert "SUCCESS" in output
+    assert "synthetic-shared-secret" not in output
+
+    reopened = VaultCore.load_from(vault, "master-password")
+    assert reopened.get_account("76561198656404719") is not None
