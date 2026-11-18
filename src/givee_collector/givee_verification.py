@@ -13,6 +13,8 @@ from typing import Literal
 
 from playwright.async_api import Locator, Page, TimeoutError as PlaywrightTimeoutError
 
+from .captcha import CaptchaProvider
+from .captcha_browser import solve_page_captcha
 from .task_parser import GiveeTask
 
 
@@ -42,10 +44,12 @@ class GiveeBrowserVerifier:
         *,
         checking_grace_ms: int = 100,
         timeout_ms: int = 30_000,
+        captcha_provider: CaptchaProvider | None = None,
     ) -> None:
         self._page = page
         self._checking_grace_ms = checking_grace_ms
         self._timeout_ms = timeout_ms
+        self._captcha_provider = captcha_provider
 
     async def verify_task(
         self,
@@ -91,6 +95,31 @@ class GiveeBrowserVerifier:
 
         await button.click()
         await asyncio.sleep(self._checking_grace_ms / 1000)
+
+        if self._captcha_provider is not None:
+            captcha_result = await solve_page_captcha(
+                self._page,
+                self._captcha_provider,
+                timeout_ms=self._timeout_ms,
+            )
+            if captcha_result.status == "FAILED":
+                return GiveeVerificationResult(
+                    status="FAILED",
+                    verified_tasks=0,
+                    message=(
+                        f"Givee CAPTCHA solving failed for task {task.task_id}: "
+                        f"{captcha_result.message}"
+                    ),
+                )
+            if captcha_result.status == "NEEDS_USER_ACTION":
+                return GiveeVerificationResult(
+                    status="NEEDS_USER_ACTION",
+                    verified_tasks=0,
+                    message=(
+                        f"Givee CAPTCHA requires configuration or manual action "
+                        f"for task {task.task_id}: {captcha_result.message}"
+                    ),
+                )
 
         try:
             await self._wait_for_checking_to_finish(button)
