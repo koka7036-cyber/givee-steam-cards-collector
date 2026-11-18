@@ -104,28 +104,46 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
     first_button.count = AsyncMock(return_value=1)
     first_button.is_visible = AsyncMock(return_value=True)
     first_button.click = AsyncMock()
-    first_button.locator.side_effect = lambda selector: MagicMock(
-        count=AsyncMock(return_value=0)
-    )
+
+    first_ancestor = MagicMock()
+    first_checking = MagicMock()
+    first_checking.count = AsyncMock(return_value=0)
+    first_checking.first.is_visible = AsyncMock(return_value=False)
+    first_success = MagicMock()
+    first_success.count = AsyncMock(return_value=0)
+
+    def first_ancestor_locator(selector: str) -> MagicMock:
+        if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
+            return first_checking
+        if selector == ".label-success":
+            return first_success
+        raise AssertionError(f"unexpected selector: {selector}")
+
+    first_ancestor.locator.side_effect = first_ancestor_locator
+    first_button.locator.return_value = first_ancestor
 
     second_button = MagicMock()
     second_button.count = AsyncMock(return_value=1)
     second_button.is_visible = AsyncMock(return_value=True)
     second_button.click = AsyncMock()
 
+    second_ancestor = MagicMock()
     second_checking = MagicMock()
     second_checking.count = AsyncMock(return_value=0)
     second_checking.first.is_visible = AsyncMock(return_value=False)
+    second_success = MagicMock()
+    second_success.count = AsyncMock(return_value=1)
+    second_success.is_visible = AsyncMock(return_value=True)
 
-    def second_button_locator(selector: str) -> MagicMock:
+    def second_ancestor_locator(selector: str) -> MagicMock:
         if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
             return second_checking
-        return MagicMock(
-            count=AsyncMock(return_value=1),
-            is_visible=AsyncMock(return_value=True),
-        )
+        if selector == ".label-success":
+            return second_success
+        raise AssertionError(f"unexpected selector: {selector}")
 
-    second_button.locator.side_effect = second_button_locator
+    second_ancestor.locator.side_effect = second_ancestor_locator
+    second_button.locator.return_value = second_ancestor
 
     first_row.locator.return_value = first_button
     second_row.locator.return_value = second_button
