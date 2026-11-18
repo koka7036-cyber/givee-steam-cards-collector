@@ -430,3 +430,16 @@ API key остаётся только runtime configuration через CAPTCHA_A
 - остановка на unsupported Discord task.
 
 Следующий обязательный этап — CI на актуальном head и затем один реальный authenticated E2E на echo_base_009. Только после доказанного task cycle можно включать reward claim в live запуск.
+## 18.11.2026 — исправлен production wiring полного task cycle
+
+Проверка кода выявила важный разрыв: GiveeEventCycleRunner был создан, но CLI run_wishlist_cycle ещё использовал старый SteamWishlistCycleRunner. Поэтому предыдущая формулировка о подготовленном полном цикле была преждевременной.
+
+Исправлено:
+- production runner теперь вызывает GiveeEventCycleRunner;
+- EMAIL_CONFIRMATION и STEAM_LEVEL реально проходят через GiveeBrowserVerifier;
+- STEAM_WISHLIST проходит SteamWishlistHandler → GiveeBrowserVerifier;
+- reward submission по-прежнему разрешается только после получения data-result для всех parsed required tasks;
+- общий TwoCaptchaProvider передаётся во все browser verification/reward paths.
+
+После этого исправления полный цикл #1514 действительно представлен в production wiring, но live E2E ещё не доказан.
+
