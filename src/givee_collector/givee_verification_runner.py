@@ -1,4 +1,4 @@
-﻿"""Explicit browser runner for one authenticated Givee verification cycle.
+"""Explicit browser runner for one authenticated Givee verification cycle.
 
 The runner uses a dedicated persistent Google Chrome profile supplied by
 the user. It never reads or prints credentials, cookies, tokens, or browser
@@ -41,6 +41,23 @@ def validate_event_url(event_url: str) -> str:
         raise ValueError("event_url must point to a Givee event")
 
     return event_url
+
+
+def event_id_from_url(url: str) -> str | None:
+    """Extract the event ID from a Givee event URL, if present."""
+    parsed = urlparse(url)
+    parts = [part for part in parsed.path.split("/") if part]
+
+    try:
+        event_index = parts.index("event")
+    except ValueError:
+        return None
+
+    if event_index + 1 >= len(parts):
+        return None
+
+    event_id = parts[event_index + 1]
+    return event_id or None
 
 
 async def wait_for_auth_exit(
@@ -170,7 +187,6 @@ async def run_verification(
             await context.close()
 
 
-
 async def run_wishlist_cycle(
     *,
     event_url: str,
@@ -185,6 +201,10 @@ async def run_wishlist_cycle(
         raise ValueError("wishlist_occurrence must be >= 1")
 
     target_url = validate_event_url(event_url)
+    target_event_id = event_id_from_url(target_url)
+    if target_event_id is None:
+        raise ValueError("event_url must contain a Givee event ID")
+
     profile_dir.mkdir(parents=True, exist_ok=True)
 
     async with async_playwright() as playwright:
@@ -211,7 +231,15 @@ async def run_wishlist_cycle(
                         f"Manual Givee authentication did not complete within {timeout_ms} ms."
                     )
 
-            event_id = target_url.rstrip("/").split("/event/")[-1]
+            observed_event_id = event_id_from_url(givee_page.url)
+            if observed_event_id != target_event_id:
+                return _cycle_needs_user_action(
+                    "Givee redirected to a different event. "
+                    f"Requested event_id={target_event_id}, "
+                    f"observed event_id={observed_event_id!r}, "
+                    f"current_url={givee_page.url!r}."
+                )
+
             try:
                 await givee_page.locator(
                     ".event-actions .event-action-label"
@@ -225,7 +253,7 @@ async def run_wishlist_cycle(
                 )
 
             analysis = await GiveeEventAnalyzer().analyze(
-                givee_page, event_id=event_id
+                givee_page, event_id=target_event_id
             )
             if not analysis.steam_app_id or not analysis.steam_store_url:
                 return _cycle_needs_user_action(
@@ -300,6 +328,7 @@ def _cycle_needs_user_action(message: str) -> SteamWishlistCycleResult:
         givee_result=None,
         reason=message,
     )
+
 
 def main() -> int:
     """Run one explicit Givee browser cycle from the command line."""
