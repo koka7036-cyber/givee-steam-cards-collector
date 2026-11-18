@@ -9,6 +9,10 @@ class _FakeLocator:
         self._count = count
         self._attrs = attrs or {}
 
+    @property
+    def first(self):
+        return self
+
     async def count(self):
         return self._count
 
