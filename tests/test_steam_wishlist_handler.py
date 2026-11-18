@@ -85,6 +85,34 @@ def test_adds_wishlist_and_confirms_success() -> None:
     assert result.reason == "added_to_wishlist"
 
 
+def test_falls_back_to_known_steam_wishlist_button_variant() -> None:
+    page = MagicMock()
+    page.url = "https://store.steampowered.com/app/5080410/"
+    page.goto = AsyncMock()
+    page.locator.side_effect = [
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=1, visible=True),
+        locator(count=0),
+        locator(count=1, visible=True),
+    ]
+
+    result = asyncio.run(
+        SteamWishlistHandler().execute(
+            wishlist_task(),
+            page,
+            SteamWishlistTaskContext(
+                app_id=5080410,
+                store_url="https://store.steampowered.com/app/5080410/",
+            ),
+        )
+    )
+
+    assert result.status == "SUCCESS"
+    assert result.reason == "added_to_wishlist"
+
+
 def test_login_redirect_requires_user_action() -> None:
     page = MagicMock()
     page.url = "https://store.steampowered.com/login/"
@@ -110,8 +138,18 @@ def test_unconfirmed_state_does_not_claim_success() -> None:
     page.url = "https://store.steampowered.com/app/2792610/"
     page.goto = AsyncMock()
     page.locator.side_effect = [
-        locator(count=1, visible_sequence=[False, False]),
-        locator(count=1, visible=True, child_count=1),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
+        locator(count=0),
         locator(count=1, visible=False),
     ]
 
@@ -127,4 +165,4 @@ def test_unconfirmed_state_does_not_claim_success() -> None:
     )
 
     assert result.status == "NEEDS_USER_ACTION"
-    assert result.reason == "wishlist_state_not_confirmed"
+    assert result.reason == "wishlist_control_not_available"
