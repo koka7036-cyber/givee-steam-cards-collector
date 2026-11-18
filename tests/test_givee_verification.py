@@ -10,6 +10,10 @@ def test_verification_uses_observed_givee_task_selector() -> None:
     )
 
 
+def test_verification_uses_observed_task_row_selector() -> None:
+    assert GiveeBrowserVerifier.TASK_ROW_SELECTOR == ".event-actions tr"
+
+
 def test_verification_uses_observed_checking_selector() -> None:
     assert (
         GiveeBrowserVerifier.CHECKING_SELECTOR
@@ -122,6 +126,7 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
 
     page = MagicMock()
     page.url = "https://givee.club/en/event/1508"
+    page.locator.assert_called_once_with(GiveeBrowserVerifier.TASK_ROW_SELECTOR)
     page.locator.return_value.filter.return_value = rows
 
     verifier = GiveeBrowserVerifier(page, checking_grace_ms=0)
