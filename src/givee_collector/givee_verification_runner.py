@@ -22,7 +22,7 @@ from .captcha_browser import solve_page_captcha
 from .givee_reward import GiveeRewardSubmitter
 from .givee_event_cycle import GiveeEventCycleRunner
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
-from .steam_wishlist_cycle import SteamWishlistCycleRunner, SteamWishlistCycleResult
+from .steam_wishlist_cycle import SteamWishlistCycleResult
 from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
 from .task_parser import GiveeTaskParser
 
