@@ -1,16 +1,18 @@
 """Cryptographic foundation for the MaFile Vault.
 
 This module provides the encrypted object boundary used by the MaFile
-importer. It still keeps objects in memory; durable SQLite state belongs to
-the later state stage.
+importer and a small durable encrypted file format for the Vault itself.
+Durable business state such as event history remains outside this module.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
 import uuid
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -66,6 +68,17 @@ class VaultAccountRecord:
     revision: int
 
 
+def _b64(data: bytes) -> str:
+    return base64.b64encode(data).decode("ascii")
+
+
+def _b64decode(value: str) -> bytes:
+    try:
+        return base64.b64decode(value.encode("ascii"), validate=True)
+    except (ValueError, TypeError) as exc:
+        raise VaultIntegrityError("invalid encoded vault field") from exc
+
+
 def _derive_kek(master_password: str, salt: bytes) -> bytes:
     if not master_password:
         raise ValueError("master_password must not be empty")
@@ -118,6 +131,116 @@ class VaultCore:
         except (InvalidTag, ValueError, TypeError) as exc:
             raise VaultAuthenticationError("invalid master password or envelope") from exc
         return cls(envelope, vrk)
+
+    def save_to(self, path: str | Path) -> None:
+        """Persist the encrypted Vault state without writing plaintext secrets."""
+        destination = Path(path)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        manifest_nonce = os.urandom(12)
+        manifest_plaintext = json.dumps(
+            {
+                steam_id64: {
+                    "object_id": record.object_id,
+                    "revision": record.revision,
+                }
+                for steam_id64, record in self._accounts.items()
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        manifest_ciphertext = AESGCM(self._vrk).encrypt(
+            manifest_nonce,
+            manifest_plaintext,
+            _aad(self.envelope.vault_id, "manifest", 1, "manifest"),
+        )
+        payload = {
+            "format": "givee-vault",
+            "version": 1,
+            "envelope": {
+                "vault_id": self.envelope.vault_id,
+                "version": self.envelope.version,
+                "salt": _b64(self.envelope.salt),
+                "nonce": _b64(self.envelope.nonce),
+                "wrapped_vrk": _b64(self.envelope.wrapped_vrk),
+            },
+            "manifest": {
+                "nonce": _b64(manifest_nonce),
+                "ciphertext": _b64(manifest_ciphertext),
+            },
+            "objects": {
+                object_id: {
+                    "revision": obj.revision,
+                    "nonce": _b64(obj.nonce),
+                    "wrapped_dek": _b64(obj.wrapped_dek),
+                    "ciphertext": _b64(obj.ciphertext),
+                }
+                for object_id, obj in self._objects.items()
+            },
+        }
+        temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
+        try:
+            temporary.write_text(
+                json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                encoding="utf-8",
+            )
+            os.replace(temporary, destination)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+
+    @classmethod
+    def load_from(cls, path: str | Path, master_password: str) -> "VaultCore":
+        """Load and decrypt only the Vault root key; account objects stay encrypted."""
+        source = Path(path)
+        payload = json.loads(source.read_text(encoding="utf-8"))
+        if payload.get("format") != "givee-vault" or payload.get("version") != 1:
+            raise VaultIntegrityError("unsupported vault format")
+
+        raw_envelope = payload["envelope"]
+        envelope = VaultEnvelope(
+            vault_id=str(raw_envelope["vault_id"]),
+            version=int(raw_envelope["version"]),
+            salt=_b64decode(raw_envelope["salt"]),
+            nonce=_b64decode(raw_envelope["nonce"]),
+            wrapped_vrk=_b64decode(raw_envelope["wrapped_vrk"]),
+        )
+        vault = cls.unlock(envelope, master_password)
+
+        raw_manifest = payload.get("manifest")
+        objects = payload.get("objects", {})
+        if not isinstance(raw_manifest, dict) or not isinstance(objects, dict):
+            raise VaultIntegrityError("invalid vault index")
+        try:
+            manifest_plaintext = AESGCM(vault._vrk).decrypt(
+                _b64decode(raw_manifest["nonce"]),
+                _b64decode(raw_manifest["ciphertext"]),
+                _aad(vault.envelope.vault_id, "manifest", 1, "manifest"),
+            )
+            accounts = json.loads(manifest_plaintext.decode("utf-8"))
+        except (InvalidTag, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            raise VaultIntegrityError("manifest authentication failed") from exc
+        if not isinstance(accounts, dict):
+            raise VaultIntegrityError("invalid vault manifest")
+
+        for object_id, raw_object in objects.items():
+            vault._objects[object_id] = ProtectedObject(
+                object_id=object_id,
+                revision=int(raw_object["revision"]),
+                nonce=_b64decode(raw_object["nonce"]),
+                wrapped_dek=_b64decode(raw_object["wrapped_dek"]),
+                ciphertext=_b64decode(raw_object["ciphertext"]),
+            )
+        for steam_id64, raw_account in accounts.items():
+            vault._accounts[steam_id64] = VaultAccountRecord(
+                steam_id64=steam_id64,
+                object_id=str(raw_account["object_id"]),
+                revision=int(raw_account["revision"]),
+            )
+
+        for record in vault._accounts.values():
+            if record.object_id not in vault._objects:
+                raise VaultIntegrityError("account references missing object")
+        return vault
 
     def protect_synthetic_mafile(
         self,
