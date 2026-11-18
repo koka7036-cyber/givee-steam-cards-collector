@@ -66,8 +66,11 @@ def test_adds_wishlist_and_confirms_success() -> None:
     page.url = "https://store.steampowered.com/app/2792610/"
     page.goto = AsyncMock()
     page.locator.side_effect = [
-        locator(count=1, visible_sequence=[False, True]),
+        locator(count=1, visible=False),
+        locator(count=1, visible=False),
+        locator(count=1, visible=False),
         locator(count=1, visible=True, child_count=1),
+        locator(count=1, visible=True),
     ]
 
     result = asyncio.run(
