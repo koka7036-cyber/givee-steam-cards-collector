@@ -73,3 +73,67 @@ def test_task_is_verified_requires_visible_success_label() -> None:
     verifier = GiveeBrowserVerifier(FakeButton(True))
     assert asyncio.run(verifier._task_is_verified(FakeButton(True))) is True
     assert asyncio.run(verifier._task_is_verified(FakeButton(False))) is False
+
+
+from unittest.mock import AsyncMock, MagicMock
+
+from givee_collector.task_parser import GiveeTask
+
+
+def wishlist_task(task_id: str, description: str = "Wishlist this game on Steam store") -> GiveeTask:
+    return GiveeTask(
+        task_id=task_id,
+        type="STEAM_WISHLIST",
+        target="steam_game",
+        parameters=(),
+        required=True,
+        status="DISCOVERED",
+        source_description=description,
+    )
+
+
+def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
+    first_row = MagicMock()
+    second_row = MagicMock()
+
+    first_button = MagicMock()
+    first_button.count = AsyncMock(return_value=1)
+    first_button.is_visible = AsyncMock(return_value=True)
+    first_button.click = AsyncMock()
+    first_button.locator.side_effect = lambda selector: MagicMock(
+        count=AsyncMock(return_value=0)
+    )
+
+    second_button = MagicMock()
+    second_button.count = AsyncMock(return_value=1)
+    second_button.is_visible = AsyncMock(return_value=True)
+    second_button.click = AsyncMock()
+    second_button.locator.side_effect = lambda selector: MagicMock(
+        count=AsyncMock(return_value=1),
+        is_visible=AsyncMock(return_value=True),
+    )
+
+    first_row.locator.return_value = first_button
+    second_row.locator.return_value = second_button
+
+    rows = MagicMock()
+    rows.count = AsyncMock(return_value=2)
+    rows.nth.side_effect = [first_row, second_row]
+
+    page = MagicMock()
+    page.url = "https://givee.club/en/event/1508"
+    page.locator.return_value.filter.return_value = rows
+
+    verifier = GiveeBrowserVerifier(page, checking_grace_ms=0)
+
+    first = wishlist_task("1508:5")
+    second = wishlist_task("1508:7")
+    tasks = (first, second)
+
+    result = asyncio.run(verifier.verify_task(second, tasks))
+
+    assert result.status == "SUCCESS"
+    assert result.verified_tasks == 1
+    rows.nth.assert_called_once_with(1)
+    second_button.click.assert_awaited_once()
+    first_button.click.assert_not_awaited()
