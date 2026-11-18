@@ -1,0 +1,73 @@
+import asyncio
+
+from givee_collector.captcha import CaptchaResult
+from givee_collector.captcha_browser import solve_page_captcha
+
+
+class _FakeLocator:
+    def __init__(self, *, count=0, attrs=None):
+        self._count = count
+        self._attrs = attrs or {}
+
+    async def count(self):
+        return self._count
+
+    async def get_attribute(self, name):
+        return self._attrs.get(name)
+
+
+class _FakePage:
+    url = "https://example.invalid/login"
+
+    def __init__(self, selectors):
+        self._selectors = selectors
+
+    def locator(self, selector):
+        return self._selectors.get(selector, _FakeLocator())
+
+
+class _FakeProvider:
+    name = "test"
+
+    def solve(self, request):
+        return CaptchaResult(
+            status="SUCCESS",
+            token="synthetic-token",
+            provider=self.name,
+        )
+
+
+def test_page_captcha_skips_when_no_supported_widget_is_present():
+    page = _FakePage({})
+    result = asyncio.run(solve_page_captcha(page, _FakeProvider()))
+    assert result.status == "SKIPPED"
+    assert result.challenge_type is None
+
+
+def test_page_captcha_detects_hcaptcha():
+    page = _FakePage(
+        {
+            ".h-captcha[data-sitekey]": _FakeLocator(
+                count=1,
+                attrs={"data-sitekey": "synthetic-hcaptcha-key"},
+            )
+        }
+    )
+    result = asyncio.run(solve_page_captcha(page, _FakeProvider()))
+    assert result.status == "SUCCESS"
+    assert result.challenge_type == "hcaptcha"
+
+
+def test_page_captcha_detects_recaptcha_v2():
+    page = _FakePage(
+        {
+            ".h-captcha[data-sitekey]": _FakeLocator(),
+            ".g-recaptcha[data-sitekey]": _FakeLocator(
+                count=1,
+                attrs={"data-sitekey": "synthetic-recaptcha-key"},
+            )
+        }
+    )
+    result = asyncio.run(solve_page_captcha(page, _FakeProvider()))
+    assert result.status == "SUCCESS"
+    assert result.challenge_type == "recaptcha-v2"
