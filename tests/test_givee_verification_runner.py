@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from givee_collector.givee_verification_runner import (
+    _redact_trace_value,
     event_id_from_url,
     run_verification,
     run_wishlist_cycle,
@@ -108,3 +109,19 @@ def test_steam_auth_wait_accepts_login_exit() -> None:
         return result
 
     assert asyncio.run(run()) is True
+
+
+def test_trace_redacts_sensitive_form_fields() -> None:
+    value = "action_id=1510&csrf_token=abc123&steam_id=7656119&session_id=secret"
+    redacted = _redact_trace_value(value)
+
+    assert "csrf_token=%5BREDACTED%5D" in redacted
+    assert "session_id=%5BREDACTED%5D" in redacted
+    assert "steam_id=7656119" in redacted
+    assert "abc123" not in redacted
+    assert "secret" not in redacted
+
+
+def test_trace_redaction_preserves_non_form_response_body() -> None:
+    value = "{\"success\":true,\"result\":\"verified\"}"
+    assert _redact_trace_value(value) == value
