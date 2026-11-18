@@ -20,6 +20,7 @@ from .event_analyzer import GiveeEventAnalyzer
 from .captcha import TwoCaptchaProvider
 from .captcha_browser import solve_page_captcha
 from .givee_reward import GiveeRewardSubmitter
+from .givee_event_cycle import GiveeEventCycleRunner
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
 from .steam_wishlist_cycle import SteamWishlistCycleRunner, SteamWishlistCycleResult
 from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
@@ -442,17 +443,45 @@ async def run_wishlist_cycle(
                     givee_page, verification_trace_path
                 )
 
-            cycle_result = await SteamWishlistCycleRunner(
+            event_cycle_result = await GiveeEventCycleRunner(
                 captcha_provider=TwoCaptchaProvider(),
             ).run(
-                task=task,
-                steam_page=steam_page,
+                tasks=tasks,
                 givee_page=givee_page,
+                steam_page=steam_page,
                 steam_context=SteamWishlistTaskContext(
                     app_id=analysis.steam_app_id,
                     store_url=analysis.steam_store_url,
                 ),
-                all_tasks=tasks,
+            )
+
+            wishlist_steam_result = next(
+                (
+                    item
+                    for item in event_cycle_result.task_results
+                    if item.task_id == task.task_id
+                ),
+                TaskExecutionResult(
+                    task_id=task.task_id,
+                    status="FAILED",
+                    reason="wishlist_result_missing_from_event_cycle",
+                ),
+            )
+            wishlist_givee_result = next(
+                (
+                    item
+                    for item in event_cycle_result.givee_results
+                    if item.verified_tasks > 0
+                    and item.message.endswith(f"task {task.task_id}.")
+                ),
+                None,
+            )
+            cycle_result = SteamWishlistCycleResult(
+                task_id=task.task_id,
+                status=event_cycle_result.status,
+                steam_result=wishlist_steam_result,
+                givee_result=wishlist_givee_result,
+                reason=event_cycle_result.reason,
             )
 
             if not claim_reward or cycle_result.status != "SUCCESS":
