@@ -80,4 +80,4 @@ def test_reward_submitter_requires_hcaptcha_widget() -> None:
     )
 
     assert result.status == "NEEDS_USER_ACTION"
-    assert "hCaptcha widget was not found" in result.message
+    assert "CAPTCHA was not solved" in result.message
