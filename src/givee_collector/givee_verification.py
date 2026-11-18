@@ -32,6 +32,7 @@ class GiveeBrowserVerifier:
     """Verify Givee tasks through the normal browser UI."""
 
     TASK_BUTTON_SELECTOR = ".event-action-buttons .glyphicon-refresh"
+    TASK_ROW_SELECTOR = ".event-actions tr"
     CHECKING_SELECTOR = ".event-action-checking .glyphicon-refresh"
 
     def __init__(
@@ -68,7 +69,7 @@ class GiveeBrowserVerifier:
             )
 
         occurrence = matching_tasks.index(task)
-        rows = self._page.locator("tr").filter(
+        rows = self._page.locator(self.TASK_ROW_SELECTOR).filter(
             has_text=task.source_description
         )
         if await rows.count() <= occurrence:
