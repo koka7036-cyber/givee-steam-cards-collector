@@ -5,6 +5,7 @@ import pytest
 
 from givee_collector.givee_verification_runner import (
     run_verification,
+    run_wishlist_cycle,
     validate_event_url,
     wait_for_manual_auth,
 )
@@ -46,3 +47,18 @@ def test_runner_module_imports_without_starting_browser() -> None:
 
 def test_manual_auth_wait_is_a_coroutine() -> None:
     assert asyncio.iscoroutinefunction(wait_for_manual_auth)
+
+
+def test_wishlist_cycle_runner_imports_without_starting_browser() -> None:
+    assert asyncio.iscoroutinefunction(run_wishlist_cycle)
+
+
+def test_wishlist_cycle_rejects_zero_occurrence() -> None:
+    with pytest.raises(ValueError):
+        asyncio.run(
+            run_wishlist_cycle(
+                event_url="https://givee.club/en/event/1508",
+                profile_dir=Path("/tmp/givee-account-1"),
+                wishlist_occurrence=0,
+            )
+        )
