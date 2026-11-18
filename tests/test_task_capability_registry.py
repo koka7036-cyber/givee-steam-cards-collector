@@ -28,22 +28,26 @@ def test_registry_is_conservative_before_handlers_exist():
 
     for task_type in EXPECTED_TASK_TYPES:
         capability = registry.get(task_type)
-        if task_type == "STEAM_WISHLIST":
+        if task_type in {"EMAIL_CONFIRMATION", "STEAM_LEVEL"}:
+            assert capability.status == "SUPPORTED"
+            assert capability.handler == "GiveeBrowserVerifier"
+            assert capability.version == "1"
+            assert capability.verification_method == "browser_dom"
+        elif task_type == "STEAM_WISHLIST":
             assert capability.status == "PARTIALLY_SUPPORTED"
             assert capability.handler == "SteamWishlistHandler"
             assert capability.version == "1"
+            assert capability.verification_method == "browser_dom"
+            assert capability.limitations == ("authenticated_e2e_not_proven",)
         else:
             assert capability.status == "UNSUPPORTED"
             assert capability.handler is None
             assert capability.version == "0"
-        if task_type == "STEAM_WISHLIST":
-            assert capability.verification_method == "browser_dom"
-            assert capability.limitations == ("authenticated_e2e_not_proven",)
-        else:
             assert capability.verification_method is None
         assert capability.requires_user_action is False
-        assert registry.can_execute(task_type) is False
-        assert registry.blocks_required_task(task_type) is True
+        expected_executable = task_type in {"EMAIL_CONFIRMATION", "STEAM_LEVEL"}
+        assert registry.can_execute(task_type) is expected_executable
+        assert registry.blocks_required_task(task_type) is (not expected_executable)
 
 
 def test_unknown_task_is_also_blocked():
