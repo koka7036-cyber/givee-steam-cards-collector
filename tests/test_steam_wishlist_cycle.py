@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+from givee_collector.givee_verification import GiveeVerificationResult
 from givee_collector.steam_wishlist_cycle import SteamWishlistCycleRunner
 from givee_collector.steam_wishlist_handler import (
     SteamWishlistTaskContext,
     TaskExecutionResult,
 )
-from givee_collector.givee_verification import GiveeVerificationResult
 from givee_collector.task_parser import GiveeTask
 
 
@@ -56,7 +56,7 @@ def test_cycle_stops_before_givee_when_steam_action_fails() -> None:
     )
     calls: list[str] = []
 
-    def verifier_factory(page):
+    def verifier_factory(page, *, captcha_provider=None):
         return FakeVerifier(
             GiveeVerificationResult("SUCCESS", 1, "ok"),
             calls,
@@ -93,7 +93,7 @@ def test_cycle_requires_both_stages_for_success() -> None:
     )
     calls: list[str] = []
 
-    def verifier_factory(page):
+    def verifier_factory(page, *, captcha_provider=None):
         return FakeVerifier(
             GiveeVerificationResult("SUCCESS", 1, "Givee verification completed."),
             calls,
@@ -129,7 +129,7 @@ def test_cycle_propagates_givee_user_action_requirement() -> None:
         )
     )
 
-    def verifier_factory(page):
+    def verifier_factory(page, *, captcha_provider=None):
         return FakeVerifier(
             GiveeVerificationResult(
                 "NEEDS_USER_ACTION",
@@ -168,7 +168,7 @@ def test_cycle_preserves_explicit_empty_task_list() -> None:
     )
     verifier: FakeVerifier | None = None
 
-    def verifier_factory(page):
+    def verifier_factory(page, *, captcha_provider=None):
         nonlocal verifier
         verifier = FakeVerifier(
             GiveeVerificationResult("SUCCESS", 1, "ok"),
