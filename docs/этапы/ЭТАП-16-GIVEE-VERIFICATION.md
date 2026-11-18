@@ -362,3 +362,37 @@ CODE + TESTS + SAFE RUNNER + CI PASS
 → ожидает AUTHENTICATED E2E на выделенном профиле
 
 Не переходить к reward claim и не реализовывать guessed HTTP client до подтверждения реального цикла.
+
+
+## 2026-11-18 — подготовлен reward flow с разрешённым CAPTCHA provider
+
+После уточнения требований проекта CAPTCHA-интеграция не исключается из reward flow.
+
+Добавлено:
+- реальный TwoCaptchaProvider для API v2;
+- чтение API key только из runtime-конфигурации CAPTCHA_API_KEY;
+- поддержка hCaptcha, которая наблюдена в финальной Givee event form;
+- polling результата 2Captcha с ограниченным timeout;
+- отсутствие CAPTCHA token, API key и provider credentials в результатах/логах;
+- GiveeRewardSubmitter, который использует обычную Givee browser form #event-form;
+- автоматическое заполнение hidden actions JSON из уже полученных data-result;
+- извлечение data-sitekey из текущего Givee hCaptcha widget;
+- передача полученного CAPTCHA token в стандартные hCaptcha response fields;
+- обычная отправка #submitEventActions;
+- консервативная классификация результата: SUCCESS только при HTTP-ответе без ошибки и явном .alert-success; иначе NEEDS_USER_ACTION/FAILED.
+
+Проверенный внешний API-контракт 2Captcha:
+- POST https://api.2captcha.com/createTask;
+- POST https://api.2captcha.com/getTaskResult;
+- для token-based CAPTCHA используется task ID и последующий polling результата.
+
+Для Givee reward flow остаётся доказанным frontend contract:
+data-result → JSON actions → POST /en/event/enter/{event_id} → hCaptcha → обычная form submission.
+
+### Ограничение текущей реализации
+
+--claim-reward намеренно не отправляет форму, если количество data-result меньше количества parsed required tasks.
+
+Это важно: текущий wishlist-cycle умеет полноценно выполнить только Steam Wishlist task. Event #1508 содержит несколько других обязательных task types. Поэтому один Wishlist success не должен ошибочно превращаться в успешное получение награды.
+
+Таким образом, инфраструктура reward + 2Captcha уже подготовлена, но настоящий полный E2E reward cycle будет тестироваться только после того, как все необходимые task handlers дадут data-result для выбранной раздачи.
