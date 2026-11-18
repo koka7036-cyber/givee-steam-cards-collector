@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 from pathlib import Path
 
 import pytest
@@ -43,15 +44,15 @@ def test_profile_dir_is_path_only_and_not_secret_material() -> None:
 
 
 def test_runner_module_imports_without_starting_browser() -> None:
-    assert asyncio.iscoroutinefunction(run_verification)
+    assert inspect.iscoroutinefunction(run_verification)
 
 
 def test_manual_auth_wait_is_a_coroutine() -> None:
-    assert asyncio.iscoroutinefunction(wait_for_manual_auth)
+    assert inspect.iscoroutinefunction(wait_for_manual_auth)
 
 
 def test_wishlist_cycle_runner_imports_without_starting_browser() -> None:
-    assert asyncio.iscoroutinefunction(run_wishlist_cycle)
+    assert inspect.iscoroutinefunction(run_wishlist_cycle)
 
 
 def test_wishlist_cycle_rejects_zero_occurrence() -> None:
