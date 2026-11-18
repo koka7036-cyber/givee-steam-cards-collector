@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from givee_collector.givee_verification_runner import (
+    _givee_result_for_task,
     _redact_trace_value,
     event_id_from_url,
     run_verification,
@@ -133,3 +134,26 @@ def test_trace_redacts_sensitive_json_fields() -> None:
 
     assert "secret" not in redacted
     assert '"session_token": "[REDACTED]"' in redacted
+
+
+def test_givee_result_is_mapped_by_task_instance_order() -> None:
+    from givee_collector.givee_verification import GiveeVerificationResult
+    from givee_collector.task_parser import GiveeTaskParser
+
+    tasks = GiveeTaskParser().parse(
+        (
+            "Confirm account email",
+            "Have 1+ profile level on Steam",
+            "Wishlist this game on Steam store",
+        ),
+        event_id="1514",
+    )
+    results = (
+        GiveeVerificationResult("SUCCESS", 1, "email ok"),
+        GiveeVerificationResult("SUCCESS", 1, "level ok"),
+        GiveeVerificationResult("SUCCESS", 1, "wishlist ok"),
+    )
+
+    result = _givee_result_for_task(tasks[2], tasks, results)
+
+    assert result is results[2]
