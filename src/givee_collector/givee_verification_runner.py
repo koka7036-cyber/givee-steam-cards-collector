@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse
-import json
 
 from playwright.async_api import Page, async_playwright
 
