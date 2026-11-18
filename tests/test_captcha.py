@@ -21,6 +21,35 @@ def test_captcha_provider_missing_key_is_explicit() -> None:
     assert result.error_code == "captcha_api_key_missing"
 
 
+def test_2captcha_maps_supported_token_challenge_types() -> None:
+    provider = TwoCaptchaProvider(api_key="synthetic-key")
+    fake = _FakeHttpClient()
+    provider = TwoCaptchaProvider(
+        api_key="synthetic-key",
+        poll_interval_seconds=0,
+        timeout_seconds=5,
+        http_client=fake,
+    )
+
+    for challenge_type, expected_task_type in (
+        ("hcaptcha", "HCaptchaTaskProxyless"),
+        ("recaptcha-v2", "RecaptchaV2TaskProxyless"),
+        ("recaptcha-v2-enterprise", "RecaptchaV2EnterpriseTaskProxyless"),
+        ("recaptcha-v3", "RecaptchaV3TaskProxyless"),
+    ):
+        fake.requests.clear()
+        result = provider.solve(
+            CaptchaRequest(
+                site_key="synthetic-site-key",
+                page_url="https://example.invalid",
+                challenge_type=challenge_type,
+                action="login",
+            )
+        )
+        assert result.status == "SUCCESS"
+        assert fake.requests[0][1]["task"]["type"] == expected_task_type
+
+
 def test_captcha_provider_rejects_unknown_challenge_type() -> None:
     provider = TwoCaptchaProvider(api_key="synthetic-key")
     result = provider.solve(
