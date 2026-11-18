@@ -109,8 +109,23 @@ def test_persistent_vault_detects_missing_object(tmp_path) -> None:
     vault.save_to(path)
 
     payload = __import__("json").loads(path.read_text(encoding="utf-8"))
-    object_id = payload["accounts"]["76561198000000000"]["object_id"]
+    object_id = next(iter(payload["objects"]))
     del payload["objects"][object_id]
+    path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+
+    with pytest.raises(VaultIntegrityError):
+        VaultCore.load_from(path, "master-password")
+
+
+def test_persistent_vault_detects_tampered_manifest(tmp_path) -> None:
+    vault = VaultCore.create("master-password")
+    vault.import_mafile(SYNTHETIC_MAFILE, steam_id64="76561198000000000")
+    path = tmp_path / "vault.json"
+    vault.save_to(path)
+
+    payload = __import__("json").loads(path.read_text(encoding="utf-8"))
+    ciphertext = payload["manifest"]["ciphertext"]
+    payload["manifest"]["ciphertext"] = ciphertext[:-1] + ("A" if ciphertext[-1] != "A" else "B")
     path.write_text(__import__("json").dumps(payload), encoding="utf-8")
 
     with pytest.raises(VaultIntegrityError):
