@@ -18,6 +18,7 @@ from playwright.async_api import Page, async_playwright
 
 from .event_analyzer import GiveeEventAnalyzer
 from .captcha import TwoCaptchaProvider
+from .captcha_browser import solve_page_captcha
 from .givee_reward import GiveeRewardSubmitter
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
 from .steam_wishlist_cycle import SteamWishlistCycleRunner, SteamWishlistCycleResult
@@ -230,6 +231,24 @@ async def run_verification(
             await page.goto(target_url, wait_until="domcontentloaded")
 
             if "/account/auth" in page.url:
+                captcha_result = await solve_page_captcha(
+                    page,
+                    TwoCaptchaProvider(),
+                    timeout_ms=timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return GiveeVerificationResult(
+                        status="FAILED",
+                        verified_tasks=0,
+                        message=f"Givee login CAPTCHA failed: {captcha_result.message}",
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=0,
+                        message=f"Givee login CAPTCHA requires action: {captcha_result.message}",
+                    )
+
                 if not wait_for_login or headless:
                     return GiveeVerificationResult(
                         status="NEEDS_USER_ACTION",
@@ -308,6 +327,20 @@ async def run_wishlist_cycle(
             await givee_page.goto(target_url, wait_until="domcontentloaded")
 
             if "/account/auth" in givee_page.url:
+                captcha_result = await solve_page_captcha(
+                    givee_page,
+                    TwoCaptchaProvider(),
+                    timeout_ms=timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return _cycle_needs_user_action(
+                        f"Givee login CAPTCHA failed: {captcha_result.message}"
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return _cycle_needs_user_action(
+                        f"Givee login CAPTCHA requires action: {captcha_result.message}"
+                    )
+
                 if not wait_for_login or headless:
                     return _cycle_needs_user_action(
                         "Givee requires authentication before the Wishlist cycle can start."
@@ -377,6 +410,20 @@ async def run_wishlist_cycle(
             )
 
             if "/login" in steam_page.url.lower():
+                captcha_result = await solve_page_captcha(
+                    steam_page,
+                    TwoCaptchaProvider(),
+                    timeout_ms=timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return _cycle_needs_user_action(
+                        f"Steam login CAPTCHA failed: {captcha_result.message}"
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return _cycle_needs_user_action(
+                        f"Steam login CAPTCHA requires action: {captcha_result.message}"
+                    )
+
                 if not wait_for_login or headless:
                     return _cycle_needs_user_action(
                         "Steam requires authentication before the Wishlist cycle can continue."
@@ -411,6 +458,7 @@ async def run_wishlist_cycle(
             verifier = GiveeBrowserVerifier(
                 givee_page,
                 timeout_ms=timeout_ms,
+                captcha_provider=TwoCaptchaProvider(),
             )
             action_results = await verifier.collect_action_results()
             if len(action_results) != len(tasks):
