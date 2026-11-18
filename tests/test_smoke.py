@@ -7,5 +7,5 @@ def test_package_imports() -> None:
 
 
 def test_application_smoke(capsys) -> None:
-    assert main() == 0
+    assert main([]) == 0
     assert "ready" in capsys.readouterr().out
