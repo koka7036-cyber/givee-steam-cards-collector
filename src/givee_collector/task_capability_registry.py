@@ -66,6 +66,26 @@ class TaskCapabilityRegistry:
             )
         }
 
+        self._capabilities["EMAIL_CONFIRMATION"] = TaskCapability(
+            task_type="EMAIL_CONFIRMATION",
+            handler="GiveeBrowserVerifier",
+            version="1",
+            status="SUPPORTED",
+            limitations=("requires_confirmed_account_email",),
+            verification_method="browser_dom",
+            requires_user_action=False,
+        )
+
+        self._capabilities["STEAM_LEVEL"] = TaskCapability(
+            task_type="STEAM_LEVEL",
+            handler="GiveeBrowserVerifier",
+            version="1",
+            status="SUPPORTED",
+            limitations=("requires_steam_profile_level_requirement",),
+            verification_method="browser_dom",
+            requires_user_action=False,
+        )
+
         self._capabilities["STEAM_WISHLIST"] = TaskCapability(
             task_type="STEAM_WISHLIST",
             handler="SteamWishlistHandler",
