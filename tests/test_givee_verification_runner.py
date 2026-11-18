@@ -8,6 +8,7 @@ from givee_collector.givee_verification_runner import (
     run_wishlist_cycle,
     validate_event_url,
     wait_for_manual_auth,
+    wait_for_steam_auth,
 )
 
 
@@ -62,3 +63,25 @@ def test_wishlist_cycle_rejects_zero_occurrence() -> None:
                 wishlist_occurrence=0,
             )
         )
+
+
+
+class _FakePage:
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+
+def test_steam_auth_wait_accepts_login_exit() -> None:
+    page = _FakePage("https://store.steampowered.com/login/")
+    
+    async def change_url() -> None:
+        await asyncio.sleep(0.002)
+        page.url = "https://store.steampowered.com/app/2792610/"
+
+    async def run() -> bool:
+        changer = asyncio.create_task(change_url())
+        result = await wait_for_steam_auth(page, timeout_ms=50, poll_ms=1)
+        await changer
+        return result
+
+    assert asyncio.run(run()) is True
