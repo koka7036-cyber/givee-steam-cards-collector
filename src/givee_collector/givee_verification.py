@@ -1,4 +1,4 @@
-""""Browser-first Givee task verification.
+"""Browser-first Givee task verification.
 
 The implementation intentionally uses Givee's observed DOM verification flow
 instead of a guessed HTTP API. It performs only the site's normal task-button
