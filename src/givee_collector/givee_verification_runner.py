@@ -11,7 +11,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
+import json
 
 from playwright.async_api import Page, async_playwright
 
@@ -93,6 +94,69 @@ async def wait_for_manual_auth(
         timeout_ms=timeout_ms,
         poll_ms=poll_ms,
     )
+
+
+
+def _redact_trace_value(value: str) -> str:
+    """Redact credential/token-like form fields before writing a trace."""
+    try:
+        pairs = parse_qsl(value, keep_blank_values=True)
+    except ValueError:
+        return value
+
+    if not pairs:
+        return value
+
+    sensitive = ("token", "secret", "password", "cookie", "csrf", "captcha", "session")
+    redacted = []
+    for key, val in pairs:
+        if any(marker in key.lower() for marker in sensitive):
+            redacted.append((key, "[REDACTED]"))
+        else:
+            redacted.append((key, val))
+    return urlencode(redacted)
+
+
+async def capture_givee_verification_exchange(
+    page: Page,
+    trace_path: Path,
+) -> None:
+    """Capture one Givee action-check exchange without credentials or cookies."""
+    pending: dict[int, dict[str, object]] = {}
+
+    def on_request(request) -> None:
+        parsed = urlparse(request.url)
+        if request.method.upper() != "POST" or "/action/check/" not in parsed.path:
+            return
+        pending[id(request)] = {
+            "request": {
+                "url": request.url,
+                "method": request.method,
+                "body": _redact_trace_value(request.post_data or ""),
+            }
+        }
+
+    async def on_response(response) -> None:
+        request = response.request
+        item = pending.pop(id(request), None)
+        if item is None:
+            return
+        try:
+            response_body = await response.text()
+        except Exception:
+            response_body = "[UNAVAILABLE]"
+        item["response"] = {
+            "status": response.status,
+            "body": _redact_trace_value(response_body),
+        }
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
+        trace_path.write_text(
+            json.dumps(item, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    page.on("request", on_request)
+    page.on("response", on_response)
 
 
 async def wait_for_steam_auth(
@@ -195,6 +259,7 @@ async def run_wishlist_cycle(
     headless: bool = False,
     timeout_ms: int = 30_000,
     wait_for_login: bool = False,
+    verification_trace_path: Path | None = None,
 ) -> SteamWishlistCycleResult:
     """Run one real Steam Wishlist -> Givee verification cycle."""
     if wishlist_occurrence < 1:
@@ -300,6 +365,11 @@ async def run_wishlist_cycle(
                         f"Manual Steam authentication did not complete within {timeout_ms} ms."
                     )
 
+            if verification_trace_path is not None:
+                await capture_givee_verification_exchange(
+                    givee_page, verification_trace_path
+                )
+
             return await SteamWishlistCycleRunner().run(
                 task=task,
                 steam_page=steam_page,
@@ -346,6 +416,7 @@ def main() -> int:
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--wait-for-login", action="store_true")
     parser.add_argument("--timeout-ms", type=int, default=30_000)
+    parser.add_argument("--verification-trace-path")
 
     args = parser.parse_args()
 
@@ -357,6 +428,11 @@ def main() -> int:
                 headless=args.headless,
                 timeout_ms=args.timeout_ms,
                 wait_for_login=args.wait_for_login,
+                verification_trace_path=(
+                    Path(args.verification_trace_path)
+                    if args.verification_trace_path
+                    else None
+                ),
             )
         )
         print(
