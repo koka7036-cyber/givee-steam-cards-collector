@@ -56,12 +56,13 @@ class SteamWishlistCycleRunner:
         steam_page: Page,
         givee_page: Page,
         steam_context: SteamWishlistTaskContext,
+        all_tasks: tuple[GiveeTask, ...] | None = None,
     ) -> SteamWishlistCycleResult:
         """Execute the Steam action, then verify the Givee page normally.
 
-        The current Givee verifier verifies all currently available verification
-        buttons. Therefore this method is a cycle harness, not yet a proof that
-        one specific repeated Wishlist row was independently verified.
+        The Givee verifier is targeted to the concrete task row. When the full
+        normalized task list is supplied, repeated identical Wishlist rows are
+        addressed by their occurrence among matching task descriptions.
         """
         steam_result = await self._steam_handler.execute(
             task,
@@ -80,7 +81,7 @@ class SteamWishlistCycleRunner:
 
         givee_result = await self._givee_verifier_factory(givee_page).verify_task(
             task,
-            (task,),
+            all_tasks or (task,),
         )
 
         if givee_result.status == "SUCCESS":
