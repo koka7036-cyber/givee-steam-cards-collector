@@ -25,6 +25,9 @@ class _FakePage:
     def locator(self, selector):
         return self._selectors.get(selector, _FakeLocator())
 
+    async def evaluate(self, script, token):
+        self.injected_token = token
+
 
 class _FakeProvider:
     name = "test"
