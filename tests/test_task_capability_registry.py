@@ -37,7 +37,8 @@ def test_registry_is_conservative_before_handlers_exist():
             assert capability.handler is None
             assert capability.version == "0"
         if task_type == "STEAM_WISHLIST":
-            assert capability.verification_method == "steam_store_state"
+            assert capability.verification_method == "browser_dom"
+            assert capability.limitations == ("authenticated_e2e_not_proven",)
         else:
             assert capability.verification_method is None
         assert capability.requires_user_action is False
