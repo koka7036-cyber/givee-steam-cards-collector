@@ -285,6 +285,7 @@ async def run_verification(
             verifier = GiveeBrowserVerifier(
                 page,
                 timeout_ms=timeout_ms,
+                captcha_provider=TwoCaptchaProvider(),
             )
 
             return await verifier.verify_all()
@@ -441,7 +442,9 @@ async def run_wishlist_cycle(
                     givee_page, verification_trace_path
                 )
 
-            cycle_result = await SteamWishlistCycleRunner().run(
+            cycle_result = await SteamWishlistCycleRunner(
+                captcha_provider=TwoCaptchaProvider(),
+            ).run(
                 task=task,
                 steam_page=steam_page,
                 givee_page=givee_page,
