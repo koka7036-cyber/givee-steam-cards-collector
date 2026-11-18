@@ -467,14 +467,10 @@ async def run_wishlist_cycle(
                     reason="wishlist_result_missing_from_event_cycle",
                 ),
             )
-            wishlist_givee_result = next(
-                (
-                    item
-                    for item in event_cycle_result.givee_results
-                    if item.verified_tasks > 0
-                    and item.message.endswith(f"task {task.task_id}.")
-                ),
-                None,
+            wishlist_givee_result = _givee_result_for_task(
+                task,
+                tasks,
+                event_cycle_result.givee_results,
             )
             cycle_result = SteamWishlistCycleResult(
                 task_id=task.task_id,
@@ -518,6 +514,23 @@ async def run_wishlist_cycle(
             )
         finally:
             await context.close()
+
+
+def _givee_result_for_task(
+    task,
+    tasks,
+    givee_results: tuple[GiveeVerificationResult, ...],
+) -> GiveeVerificationResult | None:
+    """Map a successful event-cycle result back to its concrete task instance."""
+    try:
+        task_index = tasks.index(task)
+    except ValueError:
+        return None
+
+    if task_index >= len(givee_results):
+        return None
+
+    return givee_results[task_index]
 
 
 def _cycle_needs_user_action(message: str) -> SteamWishlistCycleResult:
