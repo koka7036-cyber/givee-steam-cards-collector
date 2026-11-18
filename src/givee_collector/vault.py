@@ -1,8 +1,8 @@
 """Cryptographic foundation for the MaFile Vault.
 
 This module provides the encrypted object boundary used by the MaFile
-importer. It still keeps objects in memory; durable SQLite state belongs to
-the later state stage.
+importer and a small durable encrypted file format for the Vault itself.
+Durable business state such as event history remains outside this module.
 """
 
 from __future__ import annotations
@@ -136,6 +136,23 @@ class VaultCore:
         """Persist the encrypted Vault state without writing plaintext secrets."""
         destination = Path(path)
         destination.parent.mkdir(parents=True, exist_ok=True)
+        manifest_nonce = os.urandom(12)
+        manifest_plaintext = json.dumps(
+            {
+                steam_id64: {
+                    "object_id": record.object_id,
+                    "revision": record.revision,
+                }
+                for steam_id64, record in self._accounts.items()
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        manifest_ciphertext = AESGCM(self._vrk).encrypt(
+            manifest_nonce,
+            manifest_plaintext,
+            _aad(self.envelope.vault_id, "manifest", 1, "manifest"),
+        )
         payload = {
             "format": "givee-vault",
             "version": 1,
@@ -146,6 +163,10 @@ class VaultCore:
                 "nonce": _b64(self.envelope.nonce),
                 "wrapped_vrk": _b64(self.envelope.wrapped_vrk),
             },
+            "manifest": {
+                "nonce": _b64(manifest_nonce),
+                "ciphertext": _b64(manifest_ciphertext),
+            },
             "objects": {
                 object_id: {
                     "revision": obj.revision,
@@ -154,13 +175,6 @@ class VaultCore:
                     "ciphertext": _b64(obj.ciphertext),
                 }
                 for object_id, obj in self._objects.items()
-            },
-            "accounts": {
-                steam_id64: {
-                    "object_id": record.object_id,
-                    "revision": record.revision,
-                }
-                for steam_id64, record in self._accounts.items()
             },
         }
         temporary = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
@@ -192,10 +206,21 @@ class VaultCore:
         )
         vault = cls.unlock(envelope, master_password)
 
+        raw_manifest = payload.get("manifest")
         objects = payload.get("objects", {})
-        accounts = payload.get("accounts", {})
-        if not isinstance(objects, dict) or not isinstance(accounts, dict):
+        if not isinstance(raw_manifest, dict) or not isinstance(objects, dict):
             raise VaultIntegrityError("invalid vault index")
+        try:
+            manifest_plaintext = AESGCM(vault._vrk).decrypt(
+                _b64decode(raw_manifest["nonce"]),
+                _b64decode(raw_manifest["ciphertext"]),
+                _aad(vault.envelope.vault_id, "manifest", 1, "manifest"),
+            )
+            accounts = json.loads(manifest_plaintext.decode("utf-8"))
+        except (InvalidTag, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+            raise VaultIntegrityError("manifest authentication failed") from exc
+        if not isinstance(accounts, dict):
+            raise VaultIntegrityError("invalid vault manifest")
 
         for object_id, raw_object in objects.items():
             vault._objects[object_id] = ProtectedObject(
