@@ -112,10 +112,20 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
     second_button.count = AsyncMock(return_value=1)
     second_button.is_visible = AsyncMock(return_value=True)
     second_button.click = AsyncMock()
-    second_button.locator.side_effect = lambda selector: MagicMock(
-        count=AsyncMock(return_value=1),
-        is_visible=AsyncMock(return_value=True),
-    )
+
+    second_checking = MagicMock()
+    second_checking.count = AsyncMock(return_value=0)
+    second_checking.first.is_visible = AsyncMock(return_value=False)
+
+    def second_button_locator(selector: str) -> MagicMock:
+        if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
+            return second_checking
+        return MagicMock(
+            count=AsyncMock(return_value=1),
+            is_visible=AsyncMock(return_value=True),
+        )
+
+    second_button.locator.side_effect = second_button_locator
 
     first_row.locator.return_value = first_button
     second_row.locator.return_value = second_button
