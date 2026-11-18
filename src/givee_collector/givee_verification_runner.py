@@ -17,6 +17,8 @@ from urllib.parse import parse_qsl, urlencode, urlparse
 from playwright.async_api import Page, async_playwright
 
 from .event_analyzer import GiveeEventAnalyzer
+from .captcha import TwoCaptchaProvider
+from .givee_reward import GiveeRewardSubmitter
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
 from .steam_wishlist_cycle import SteamWishlistCycleRunner, SteamWishlistCycleResult
 from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
@@ -281,6 +283,7 @@ async def run_wishlist_cycle(
     timeout_ms: int = 30_000,
     wait_for_login: bool = False,
     verification_trace_path: Path | None = None,
+    claim_reward: bool = False,
 ) -> SteamWishlistCycleResult:
     """Run one real Steam Wishlist -> Givee verification cycle."""
     if wishlist_occurrence < 1:
@@ -391,7 +394,7 @@ async def run_wishlist_cycle(
                     givee_page, verification_trace_path
                 )
 
-            return await SteamWishlistCycleRunner().run(
+            cycle_result = await SteamWishlistCycleRunner().run(
                 task=task,
                 steam_page=steam_page,
                 givee_page=givee_page,
@@ -400,6 +403,38 @@ async def run_wishlist_cycle(
                     store_url=analysis.steam_store_url,
                 ),
                 all_tasks=tasks,
+            )
+
+            if not claim_reward or cycle_result.status != "SUCCESS":
+                return cycle_result
+
+            verifier = GiveeBrowserVerifier(
+                givee_page,
+                timeout_ms=timeout_ms,
+            )
+            action_results = await verifier.collect_action_results()
+            if len(action_results) != len(tasks):
+                return _cycle_needs_user_action(
+                    "Reward claim was requested, but Givee has not produced "
+                    f"results for every required task: "
+                    f"{len(action_results)}/{len(tasks)}."
+                )
+
+            reward_result = await GiveeRewardSubmitter(
+                givee_page,
+                TwoCaptchaProvider(),
+                timeout_ms=timeout_ms,
+            ).submit(
+                event_id=target_event_id,
+                action_results=action_results,
+            )
+
+            return SteamWishlistCycleResult(
+                task_id=cycle_result.task_id,
+                status=reward_result.status,
+                steam_result=cycle_result.steam_result,
+                givee_result=cycle_result.givee_result,
+                reason=f"givee_reward:{reward_result.message}",
             )
         finally:
             await context.close()
@@ -438,6 +473,11 @@ def main() -> int:
     parser.add_argument("--wait-for-login", action="store_true")
     parser.add_argument("--timeout-ms", type=int, default=30_000)
     parser.add_argument("--verification-trace-path")
+    parser.add_argument(
+        "--claim-reward",
+        action="store_true",
+        help="Submit the Givee reward form after all required task results are present.",
+    )
 
     args = parser.parse_args()
 
@@ -454,6 +494,7 @@ def main() -> int:
                     if args.verification_trace_path
                     else None
                 ),
+                claim_reward=args.claim_reward,
             )
         )
         print(
