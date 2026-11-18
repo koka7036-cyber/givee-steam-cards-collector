@@ -98,7 +98,29 @@ async def wait_for_manual_auth(
 
 
 def _redact_trace_value(value: str) -> str:
-    """Redact credential/token-like form fields before writing a trace."""
+    """Redact credential/token-like values before writing a trace."""
+    sensitive = ("token", "secret", "password", "cookie", "csrf", "captcha", "session")
+
+    try:
+        parsed_json = json.loads(value)
+    except (TypeError, json.JSONDecodeError):
+        parsed_json = None
+
+    if parsed_json is not None:
+        def redact_json(item):
+            if isinstance(item, dict):
+                return {
+                    key: "[REDACTED]"
+                    if any(marker in key.lower() for marker in sensitive)
+                    else redact_json(val)
+                    for key, val in item.items()
+                }
+            if isinstance(item, list):
+                return [redact_json(val) for val in item]
+            return item
+
+        return json.dumps(redact_json(parsed_json), ensure_ascii=False)
+
     try:
         pairs = parse_qsl(value, keep_blank_values=True)
     except ValueError:
@@ -107,7 +129,6 @@ def _redact_trace_value(value: str) -> str:
     if not pairs:
         return value
 
-    sensitive = ("token", "secret", "password", "cookie", "csrf", "captcha", "session")
     redacted = []
     for key, val in pairs:
         if any(marker in key.lower() for marker in sensitive):
