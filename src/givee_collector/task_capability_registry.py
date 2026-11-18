@@ -19,7 +19,7 @@ CapabilityStatus = Literal[
 
 @dataclass(frozen=True)
 class TaskCapability:
-    """Execution capability metadata for one normalized task type."""
+    """Execution capability metadata for one normalized Givee task type."""
 
     task_type: TaskType
     handler: str | None
@@ -71,8 +71,8 @@ class TaskCapabilityRegistry:
             handler="SteamWishlistHandler",
             version="1",
             status="PARTIALLY_SUPPORTED",
-            limitations=("givee_verification_not_implemented",),
-            verification_method="steam_store_state",
+            limitations=("authenticated_e2e_not_proven",),
+            verification_method="browser_dom",
             requires_user_action=False,
         )
 
