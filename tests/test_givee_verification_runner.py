@@ -125,3 +125,11 @@ def test_trace_redacts_sensitive_form_fields() -> None:
 def test_trace_redaction_preserves_non_form_response_body() -> None:
     value = "{\"success\":true,\"result\":\"verified\"}"
     assert _redact_trace_value(value) == value
+
+
+def test_trace_redacts_sensitive_json_fields() -> None:
+    value = "{\"success\":true,\"result\":\"verified\",\"session_token\":\"secret\"}"
+    redacted = _redact_trace_value(value)
+
+    assert "secret" not in redacted
+    assert '"session_token": "[REDACTED]"' in redacted
