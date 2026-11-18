@@ -73,11 +73,7 @@ def test_complete_cycle_executes_email_level_and_wishlist() -> None:
 
     assert result.status == "SUCCESS"
     assert result.reason == "all_supported_required_tasks_completed"
-    assert [item.task_id for item in result.givee_results] == [
-        "1514:1",
-        "1514:2",
-        "1514:3",
-    ]
+    assert result.givee_results == tuple(verifier.results)
     assert wishlist.calls == ["1514:3"]
 
 
@@ -109,4 +105,4 @@ def test_complete_cycle_stops_on_unsupported_required_task() -> None:
 
     assert result.status == "NEEDS_USER_ACTION"
     assert result.reason == "required_task_not_supported:1514:2:DISCORD"
-    assert [item.task_id for item in result.givee_results] == ["1514:1"]
+    assert result.givee_results == tuple(verifier.results)
