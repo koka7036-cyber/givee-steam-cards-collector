@@ -43,23 +43,54 @@ def validate_event_url(event_url: str) -> str:
     return event_url
 
 
-async def wait_for_manual_auth(
+async def wait_for_auth_exit(
     page: Page,
     *,
+    auth_markers: tuple[str, ...],
     timeout_ms: int,
     poll_ms: int = 250,
 ) -> bool:
-    """Wait for a user-controlled login to leave Givee's auth URL."""
+    """Wait for a user-controlled login to leave known authentication URLs."""
     remaining = timeout_ms
 
     while remaining > 0:
-        if "/account/auth" not in page.url:
+        if not any(marker in page.url.lower() for marker in auth_markers):
             return True
 
         await asyncio.sleep(poll_ms / 1000)
         remaining -= poll_ms
 
     return False
+
+
+async def wait_for_manual_auth(
+    page: Page,
+    *,
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled Givee login to leave its auth URL."""
+    return await wait_for_auth_exit(
+        page,
+        auth_markers=("/account/auth",),
+        timeout_ms=timeout_ms,
+        poll_ms=poll_ms,
+    )
+
+
+async def wait_for_steam_auth(
+    page: Page,
+    *,
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled Steam login to leave its login URL."""
+    return await wait_for_auth_exit(
+        page,
+        auth_markers=("/login",),
+        timeout_ms=timeout_ms,
+        poll_ms=poll_ms,
+    )
 
 
 async def run_verification(
@@ -211,7 +242,7 @@ async def run_wishlist_cycle(
                     return _cycle_needs_user_action(
                         "Steam requires authentication before the Wishlist cycle can continue."
                     )
-                authenticated = await wait_for_manual_auth(
+                authenticated = await wait_for_steam_auth(
                     steam_page, timeout_ms=timeout_ms
                 )
                 if not authenticated:
