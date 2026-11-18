@@ -14,6 +14,8 @@ from typing import Literal
 
 from playwright.async_api import Page
 
+from .captcha import CaptchaProvider
+
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
 from .steam_wishlist_handler import (
     SteamWishlistHandler,
@@ -45,9 +47,11 @@ class SteamWishlistCycleRunner:
         *,
         steam_handler: SteamWishlistHandler | None = None,
         givee_verifier_factory=GiveeBrowserVerifier,
+        captcha_provider: CaptchaProvider | None = None,
     ) -> None:
         self._steam_handler = steam_handler or SteamWishlistHandler()
         self._givee_verifier_factory = givee_verifier_factory
+        self._captcha_provider = captcha_provider
 
     async def run(
         self,
@@ -80,7 +84,10 @@ class SteamWishlistCycleRunner:
             )
 
         task_context = all_tasks if all_tasks is not None else (task,)
-        givee_result = await self._givee_verifier_factory(givee_page).verify_task(
+        givee_result = await self._givee_verifier_factory(
+            givee_page,
+            captcha_provider=self._captcha_provider,
+        ).verify_task(
             task,
             task_context,
         )
