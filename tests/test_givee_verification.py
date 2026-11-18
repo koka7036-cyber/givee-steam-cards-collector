@@ -193,3 +193,21 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
     assert rows.selected_index == 1
     assert rows.items[0].button.clicked is False
     assert rows.items[1].button.clicked is True
+
+
+def test_collect_action_results_reads_only_nonempty_data_result_values() -> None:
+    class FakeResultsLocator:
+        async def evaluate_all(self, script: str) -> list[str]:
+            assert "data-result" in script
+            return ["result-a", "result-b"]
+
+    class FakePage:
+        def locator(self, selector: str) -> FakeResultsLocator:
+            assert selector == "[data-result]"
+            return FakeResultsLocator()
+
+    verifier = GiveeBrowserVerifier(FakePage())
+    assert asyncio.run(verifier.collect_action_results()) == [
+        "result-a",
+        "result-b",
+    ]
