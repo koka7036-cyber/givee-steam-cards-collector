@@ -413,3 +413,20 @@ data-result → JSON actions → POST /en/event/enter/{event_id} → hCaptcha �
 API key остаётся только runtime configuration через CAPTCHA_API_KEY. Ключ и CAPTCHA token не записываются в GitHub или обычные логи.
 
 Важно: это не заменяет обязательную ручную обработку SMS/phone verification и других неподдерживаемых обязательных проверок.
+
+## 18.11.2026 — составной task cycle
+
+Подготовлен минимальный полный browser-first цикл для event #1514:
+- подтверждение email;
+- Steam Profile Level 1+;
+- Wishlist игры.
+
+Для EMAIL_CONFIRMATION и STEAM_LEVEL capability registry теперь использует GiveeBrowserVerifier как штатный verification handler. Для STEAM_WISHLIST сохраняется двухфазная схема Steam action → Givee verification.
+
+Новый GiveeEventCycleRunner не делает вид, что unsupported task выполнен: если среди required tasks встречается неподдерживаемый тип, цикл останавливается с NEEDS_USER_ACTION.
+
+Добавлены unit tests:
+- успешное выполнение email + level + wishlist;
+- остановка на unsupported Discord task.
+
+Следующий обязательный этап — CI на актуальном head и затем один реальный authenticated E2E на echo_base_009. Только после доказанного task cycle можно включать reward claim в live запуск.
