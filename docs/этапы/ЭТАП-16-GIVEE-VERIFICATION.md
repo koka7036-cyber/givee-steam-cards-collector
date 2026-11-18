@@ -443,3 +443,14 @@ API key остаётся только runtime configuration через CAPTCHA_A
 
 После этого исправления полный цикл #1514 действительно представлен в production wiring, но live E2E ещё не доказан.
 
+
+
+## 2026-11-18 — Stage 16: устранено хрупкое сопоставление Givee verification result
+
+В givee_verification_runner.py найдено хрупкое место: Wishlist GiveeVerificationResult выбирался по тексту message и числу verified_tasks. Это не являлось надёжным идентификатором task instance.
+
+Исправлено точечно: результат берётся по индексу конкретного GiveeTask в полном parsed task list. Добавлен regression test.
+
+Commits: 2a3f211c19f6abea670cd9c2c68e8229fdb1053a, b66a705b6465145591ee1ecc47d9b74c075c6a7f.
+
+CI для актуального head пока не подтверждён; authenticated E2E не выполняется до получения зелёного CI.
