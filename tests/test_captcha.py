@@ -1,7 +1,5 @@
 import json
 
-import httpx
-
 from givee_collector.captcha import CaptchaRequest, TwoCaptchaProvider
 
 
@@ -22,7 +20,6 @@ def test_captcha_provider_missing_key_is_explicit() -> None:
 
 
 def test_2captcha_maps_supported_token_challenge_types() -> None:
-    provider = TwoCaptchaProvider(api_key="synthetic-key")
     fake = _FakeHttpClient()
     provider = TwoCaptchaProvider(
         api_key="synthetic-key",
@@ -56,13 +53,13 @@ def test_captcha_provider_rejects_unknown_challenge_type() -> None:
         CaptchaRequest(
             site_key="synthetic-site-key",
             page_url="https://example.invalid",
-            challenge_type="recaptcha-v3",
+            challenge_type="unknown-challenge",
         )
     )
 
     assert result.status == "UNSUPPORTED"
     assert result.token is None
-    assert result.error_code == "unsupported_challenge_type:recaptcha-v3"
+    assert result.error_code == "unsupported_challenge_type:unknown-challenge"
 
 
 class _FakeHttpClient:
@@ -98,9 +95,7 @@ class _FakeResponse:
         return self.payload
 
 
-def test_2captcha_hcaptcha_flow_returns_token_without_logging_secret(
-    monkeypatch,
-) -> None:
+def test_2captcha_hcaptcha_flow_returns_token_without_logging_secret() -> None:
     fake = _FakeHttpClient()
     provider = TwoCaptchaProvider(
         api_key="synthetic-api-key",
@@ -136,5 +131,7 @@ def test_2captcha_provider_payload_is_json_serializable() -> None:
     assert json.dumps(request.__dict__) == (
         '{"site_key": "synthetic-site-key", '
         '"page_url": "https://givee.club/en/event/1508", '
-        '"challenge_type": "hcaptcha"}'
+        '"challenge_type": "hcaptcha", '
+        '"action": null, "min_score": null, "enterprise": false, '
+        '"api_domain": null}'
     )
