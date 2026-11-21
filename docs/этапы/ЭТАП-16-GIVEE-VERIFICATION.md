@@ -495,3 +495,17 @@ tests для Givee/Steam не считаются пройденными: их з
 Commit `8dc1a5d` отправлен в `feat/givee-verification-runner`; GitHub
 connector пока не возвращает CI status для этого commit, поэтому CI не
 считается подтверждённым.
+
+## 21.11.2026 — static audit safety fixes
+
+Точечно исправлены три подтверждённых риска перед live E2E:
+- `verify_all()` теперь возвращает `FAILED` или `NEEDS_USER_ACTION` по
+  результату общего CAPTCHA helper, а не может ошибочно сообщить `SUCCESS`;
+- URL в optional verification trace редактирует чувствительные query fields;
+- флаг `--claim-reward` разрешён только для полного
+  `--wishlist-cycle-event-url`, где реально существует reward path.
+
+Добавлены regression tests. `py -3.15 -m pytest -m "not integration" -q`
+проходит. Durable history для результатов Stage 16 не реализована и не
+добавлялась без согласованной модели; это отдельная будущая задача, не
+доказательство live E2E.

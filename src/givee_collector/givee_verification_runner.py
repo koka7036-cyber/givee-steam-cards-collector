@@ -12,7 +12,7 @@ import argparse
 import asyncio
 import json
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from playwright.async_api import Page, async_playwright
 
@@ -156,6 +156,14 @@ def _redact_trace_value(value: str) -> str:
     return urlencode(redacted)
 
 
+def _redact_trace_url(url: str) -> str:
+    """Redact sensitive query parameters before persisting a trace URL."""
+    parsed = urlparse(url)
+    if not parsed.query:
+        return url
+    return urlunparse(parsed._replace(query=_redact_trace_value(parsed.query)))
+
+
 async def capture_givee_verification_exchange(
     page: Page,
     trace_path: Path,
@@ -169,7 +177,7 @@ async def capture_givee_verification_exchange(
             return
         pending[id(request)] = {
             "request": {
-                "url": request.url,
+                "url": _redact_trace_url(request.url),
                 "method": request.method,
                 "body": _redact_trace_value(request.post_data or ""),
             }
@@ -563,6 +571,18 @@ def _cycle_needs_user_action(message: str) -> SteamWishlistCycleResult:
     )
 
 
+def validate_reward_claim_mode(
+    *,
+    claim_reward: bool,
+    wishlist_cycle_event_url: str | None,
+) -> None:
+    """Reject reward claims outside the complete task-cycle command path."""
+    if claim_reward and wishlist_cycle_event_url is None:
+        raise ValueError(
+            "--claim-reward requires --wishlist-cycle-event-url."
+        )
+
+
 def main() -> int:
     """Run one explicit Givee browser cycle from the command line."""
     parser = argparse.ArgumentParser(
@@ -587,6 +607,14 @@ def main() -> int:
     )
 
     args = parser.parse_args()
+
+    try:
+        validate_reward_claim_mode(
+            claim_reward=args.claim_reward,
+            wishlist_cycle_event_url=args.wishlist_cycle_event_url,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.wishlist_cycle_event_url is not None:
         result = asyncio.run(

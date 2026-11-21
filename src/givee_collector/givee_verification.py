@@ -173,6 +173,31 @@ class GiveeBrowserVerifier:
             await button.click()
             await asyncio.sleep(self._checking_grace_ms / 1000)
 
+            if self._captcha_provider is not None:
+                captcha_result = await solve_page_captcha(
+                    self._page,
+                    self._captcha_provider,
+                    timeout_ms=self._timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return GiveeVerificationResult(
+                        status="FAILED",
+                        verified_tasks=verified,
+                        message=(
+                            f"Givee CAPTCHA solving failed for task {index + 1}: "
+                            f"{captcha_result.message}"
+                        ),
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=verified,
+                        message=(
+                            "Givee CAPTCHA requires configuration or manual action "
+                            f"for task {index + 1}: {captcha_result.message}"
+                        ),
+                    )
+
             try:
                 await self._wait_for_checking_to_finish(button)
             except PlaywrightTimeoutError:

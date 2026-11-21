@@ -1,6 +1,7 @@
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
+from givee_collector.captcha_browser import CaptchaPageResult
 from givee_collector.givee_verification import GiveeBrowserVerifier
 from givee_collector.task_parser import GiveeTask
 
@@ -211,3 +212,77 @@ def test_collect_action_results_reads_only_nonempty_data_result_values() -> None
         "result-a",
         "result-b",
     ]
+
+
+def test_verify_all_stops_for_manual_captcha_action() -> None:
+    class FakeChecking:
+        async def count(self) -> int:
+            return 0
+
+        @property
+        def first(self):
+            return self
+
+        async def is_visible(self) -> bool:
+            return False
+
+    class FakeSuccess:
+        async def count(self) -> int:
+            return 1
+
+        async def is_visible(self) -> bool:
+            return True
+
+    class FakeRow:
+        def locator(self, selector: str):
+            if selector == GiveeBrowserVerifier.CHECKING_SELECTOR:
+                return FakeChecking()
+            assert selector == ".label-success"
+            return FakeSuccess()
+
+    class FakeButton:
+        async def is_visible(self) -> bool:
+            return True
+
+        async def click(self) -> None:
+            return None
+
+        def locator(self, selector: str):
+            assert selector == "xpath=ancestor::*[self::td or self::tr][1]"
+            return FakeRow()
+
+    class FakeButtons:
+        async def count(self) -> int:
+            return 1
+
+        def nth(self, index: int):
+            assert index == 0
+            return FakeButton()
+
+    class FakePage:
+        url = "https://givee.club/en/event/1514"
+
+        def locator(self, selector: str):
+            assert selector == GiveeBrowserVerifier.TASK_BUTTON_SELECTOR
+            return FakeButtons()
+
+    captcha_result = CaptchaPageResult(
+        status="NEEDS_USER_ACTION",
+        challenge_type="hcaptcha",
+        message="provider is not configured",
+    )
+    with patch(
+        "givee_collector.givee_verification.solve_page_captcha",
+        new=AsyncMock(return_value=captcha_result),
+    ) as solve:
+        result = asyncio.run(
+            GiveeBrowserVerifier(
+                FakePage(),
+                checking_grace_ms=0,
+                captcha_provider=object(),
+            ).verify_all()
+        )
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert "CAPTCHA requires configuration or manual action" in result.message
+    solve.assert_awaited_once()

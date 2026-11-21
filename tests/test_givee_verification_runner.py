@@ -6,10 +6,12 @@ import pytest
 
 from givee_collector.givee_verification_runner import (
     _givee_result_for_task,
+    _redact_trace_url,
     _redact_trace_value,
     event_id_from_url,
     run_verification,
     run_wishlist_cycle,
+    validate_reward_claim_mode,
     validate_event_url,
     wait_for_manual_auth,
     wait_for_steam_auth,
@@ -91,6 +93,19 @@ def test_wishlist_cycle_rejects_zero_occurrence() -> None:
         )
 
 
+def test_reward_claim_requires_wishlist_cycle_mode() -> None:
+    with pytest.raises(ValueError, match="--wishlist-cycle-event-url"):
+        validate_reward_claim_mode(
+            claim_reward=True,
+            wishlist_cycle_event_url=None,
+        )
+
+    validate_reward_claim_mode(
+        claim_reward=True,
+        wishlist_cycle_event_url="https://givee.club/en/event/1514",
+    )
+
+
 class _FakePage:
     def __init__(self, url: str) -> None:
         self.url = url
@@ -121,6 +136,16 @@ def test_trace_redacts_sensitive_form_fields() -> None:
     assert "steam_id=7656119" in redacted
     assert "abc123" not in redacted
     assert "secret" not in redacted
+
+
+def test_trace_redacts_sensitive_url_query_fields() -> None:
+    url = "https://givee.club/action/check/1?csrf_token=abc123&action_id=1510"
+
+    redacted = _redact_trace_url(url)
+
+    assert "csrf_token=%5BREDACTED%5D" in redacted
+    assert "action_id=1510" in redacted
+    assert "abc123" not in redacted
 
 
 def test_trace_redaction_preserves_non_form_response_body() -> None:
