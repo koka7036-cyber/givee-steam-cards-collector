@@ -35,15 +35,18 @@ Vault Object ID and import/session status should be added here only after the lo
 - Account identity recorded: YES
 - SteamID64 verified from supplied MaFile: YES
 - MaFile stored in GitHub: NO (intentional)
-- Imported into project Vault: PENDING — persistent Vault + CLI path now implemented; local import not yet executed
-- Runtime authentication integrated with Givee runner: PENDING
+- Imported into project Vault: YES — local encrypted Vault import completed on 21.11.2026
+- Vault Object ID: `715c1038633015992824fecad1c617ee`
+- Runtime authentication integrated with Givee runner: NO — the current runner uses only a dedicated browser profile and does not yet read Vault account records
 - Givee Account ID: UNKNOWN / not yet recorded
 
 
 
-## Vault implementation status — 18.11.2026
+## Vault implementation status — 21.11.2026
 
-The project now has a persistent encrypted Vault file format and a CLI import path. The real MaFile for this account has **not** been copied to GitHub and has **not** been claimed as imported until the local import/unlock round-trip is actually executed.
+The local import/unlock round-trip completed successfully with the existing CLI. The encrypted Vault is kept in the Git-ignored runtime area; neither the MaFile nor plaintext secret fields were written to the repository.
+
+The import confirms the local Vault account record only. It does not authenticate Steam or Givee: the current browser runner has no Vault-to-runtime-authentication integration.
 
 Expected local command:
 
