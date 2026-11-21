@@ -93,7 +93,11 @@ class GiveeRewardSubmitter:
                 message="Givee reward actions field was not found.",
             )
 
-        await actions_field.fill(json.dumps(action_results, ensure_ascii=False))
+        serialized_actions = json.dumps(action_results, ensure_ascii=False)
+        await actions_field.evaluate(
+            "(element, value) => { element.value = value; }",
+            serialized_actions,
+        )
 
         submit_button = self._page.locator(self.SUBMIT_SELECTOR)
         if await submit_button.count() == 0:
