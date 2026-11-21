@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from .task_parser import TaskType
+from .task_parser import GiveeTask, TaskType
 
 
 CapabilityStatus = Literal[
@@ -19,7 +19,7 @@ CapabilityStatus = Literal[
 
 @dataclass(frozen=True)
 class TaskCapability:
-    """Execution capability metadata for one normalized task type."""
+    """Execution capability metadata for one normalized Givee task type."""
 
     task_type: TaskType
     handler: str | None
@@ -28,6 +28,14 @@ class TaskCapability:
     limitations: tuple[str, ...]
     verification_method: str | None
     requires_user_action: bool
+
+
+@dataclass(frozen=True)
+class TaskCapabilityAssessment:
+    """Capability matched to one concrete Givee task instance."""
+
+    task: GiveeTask
+    capability: TaskCapability
 
 
 class TaskCapabilityRegistry:
@@ -58,19 +66,52 @@ class TaskCapabilityRegistry:
             )
         }
 
+        self._capabilities["EMAIL_CONFIRMATION"] = TaskCapability(
+            task_type="EMAIL_CONFIRMATION",
+            handler="GiveeBrowserVerifier",
+            version="1",
+            status="SUPPORTED",
+            limitations=("requires_confirmed_account_email",),
+            verification_method="browser_dom",
+            requires_user_action=False,
+        )
+
+        self._capabilities["STEAM_LEVEL"] = TaskCapability(
+            task_type="STEAM_LEVEL",
+            handler="GiveeBrowserVerifier",
+            version="1",
+            status="SUPPORTED",
+            limitations=("requires_steam_profile_level_requirement",),
+            verification_method="browser_dom",
+            requires_user_action=False,
+        )
+
         self._capabilities["STEAM_WISHLIST"] = TaskCapability(
             task_type="STEAM_WISHLIST",
             handler="SteamWishlistHandler",
             version="1",
             status="PARTIALLY_SUPPORTED",
-            limitations=("givee_verification_not_implemented",),
-            verification_method="steam_store_state",
+            limitations=("authenticated_e2e_not_proven",),
+            verification_method="browser_dom",
             requires_user_action=False,
         )
 
     def get(self, task_type: TaskType) -> TaskCapability:
         """Return the capability for a known normalized task type."""
         return self._capabilities[task_type]
+
+    def assess(self, task: GiveeTask) -> TaskCapabilityAssessment:
+        """Match one concrete task instance to its current capability."""
+        return TaskCapabilityAssessment(
+            task=task,
+            capability=self.get(task.type),
+        )
+
+    def assess_all(
+        self, tasks: tuple[GiveeTask, ...]
+    ) -> tuple[TaskCapabilityAssessment, ...]:
+        """Match every task instance without collapsing repeated tasks."""
+        return tuple(self.assess(task) for task in tasks)
 
     def all(self) -> tuple[TaskCapability, ...]:
         """Return the complete registry in stable TaskType order."""

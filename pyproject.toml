@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "givee-steam-cards-collector"
 version = "0.2.0"
 description = "Controlled automation for Givee.club Steam giveaways"
-requires-python = ">=3.13,<3.14"
+requires-python = ">=3.15,<3.16"
 dependencies = [
     "cryptography>=50.0,<51.0",
     "httpx>=0.28,<1.0",
@@ -24,6 +24,9 @@ givee-collector = "givee_collector.app:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+markers = [
+    "integration: tests that require external services or live browser state",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

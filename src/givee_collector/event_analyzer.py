@@ -140,24 +140,13 @@ class GiveeEventAnalyzer:
 
     @staticmethod
     async def _extract_tasks(page: Page) -> list[str]:
+        """Extract only task labels from Givee's event action table."""
         tasks: list[str] = []
-        rows = page.locator("table tr")
-        for index in range(await rows.count()):
-            row = rows.nth(index)
-            cells = row.locator("td")
-            if await cells.count() != 3:
-                continue
+        labels = page.locator(".event-actions tr .event-action-label")
 
-            values = [
-                (await cells.nth(cell_index).inner_text()).strip()
-                for cell_index in range(3)
-            ]
-            values = [value for value in values if value]
-            if not values:
-                continue
-
-            task = max(values, key=len)
-            if task and task.lower() not in {"get cdkey", "register entry"}:
-                tasks.append(task)
+        for index in range(await labels.count()):
+            label = " ".join((await labels.nth(index).inner_text()).split())
+            if label and label.lower() not in {"get cdkey", "register entry"}:
+                tasks.append(label)
 
         return tasks

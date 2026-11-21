@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+from collections.abc import Sequence
 from pathlib import Path
 
 from .mafile_importer import MaFileImporter
@@ -32,7 +33,7 @@ def _vault_import_mafile(mafile_path: Path, vault_path: Path) -> int:
     return 0 if result.status in {"SUCCESS", "SKIPPED"} else 1
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     """Run the application CLI."""
     parser = argparse.ArgumentParser(prog="givee-collector")
     parser.add_argument(
@@ -49,7 +50,7 @@ def main() -> int:
     import_parser.add_argument("mafile", type=Path)
     import_parser.add_argument("vault", type=Path)
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "vault-import-mafile":
         return _vault_import_mafile(args.mafile, args.vault)
 

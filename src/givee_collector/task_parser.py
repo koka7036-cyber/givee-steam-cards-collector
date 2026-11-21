@@ -55,11 +55,26 @@ class GiveeTaskParser:
         lowered = text.lower()
         task_id = f"{event_id}:{index}"
 
-        if "confirm account email" in lowered:
+        if (
+            "confirm account email" in lowered
+            or "подтвердите почту аккаунта" in lowered
+        ):
             return self._known(task_id, "EMAIL_CONFIRMATION", None, text)
 
         level_match = re.search(
             r"have\s+(\d+)\+?\s+profile level on steam", lowered
+        )
+        if level_match:
+            return self._known(
+                task_id,
+                "STEAM_LEVEL",
+                "steam_profile",
+                text,
+                (("minimum_level", level_match.group(1)),),
+            )
+
+        level_match = re.search(
+            r"у вас должен быть\s+(\d+)\+?\s+уровень в steam", lowered
         )
         if level_match:
             return self._known(
@@ -82,6 +97,19 @@ class GiveeTaskParser:
                 (("minutes", playtime_match.group(1)),),
             )
 
+        playtime_match = re.search(
+            r"поиграйте в (?:эту|эту f2p-игру|эту f2p игру)\s+.*?(\d+)\s+минут",
+            lowered,
+        )
+        if playtime_match:
+            return self._known(
+                task_id,
+                "STEAM_PLAYTIME",
+                "steam_game",
+                text,
+                (("minutes", playtime_match.group(1)),),
+            )
+
         demo_match = re.search(
             r"play the steam demo for (\d+) mins?", lowered
         )
@@ -94,18 +122,42 @@ class GiveeTaskParser:
                 (("minutes", demo_match.group(1)),),
             )
 
-        if "wishlist this game on steam store" in lowered:
+        demo_match = re.search(
+            r"поиграйте в демку в steam\s+(\d+)\s+минут", lowered
+        )
+        if demo_match:
+            return self._known(
+                task_id,
+                "STEAM_DEMO_PLAYTIME",
+                "steam_demo",
+                text,
+                (("minutes", demo_match.group(1)),),
+            )
+
+        if (
+            "wishlist this game on steam store" in lowered
+            or "добавьте игру в список желаемого steam" in lowered
+        ):
             return self._known(task_id, "STEAM_WISHLIST", "steam_game", text)
 
-        if "follow this game on steam" in lowered:
+        if (
+            "follow this game on steam" in lowered
+            or "подпишитесь на игру в steam" in lowered
+        ):
             return self._known(task_id, "STEAM_FOLLOW_GAME", "steam_game", text)
 
-        if "follow this curator on steam" in lowered:
+        if (
+            "follow this curator on steam" in lowered
+            or "подпишитесь на куратора в steam" in lowered
+        ):
             return self._known(
                 task_id, "STEAM_FOLLOW_CURATOR", "steam_curator", text
             )
 
-        if "join" in lowered and "steam group" in lowered:
+        if (
+            ("join" in lowered and "steam group" in lowered)
+            or ("вступите в группу" in lowered and "steam" in lowered)
+        ):
             target = self._extract_quoted_target(text)
             return self._known(task_id, "STEAM_GROUP", target, text)
 

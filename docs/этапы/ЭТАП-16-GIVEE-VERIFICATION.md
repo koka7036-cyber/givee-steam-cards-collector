@@ -288,3 +288,264 @@ HTTP transport Givee намеренно не реализуется. Reward flow
 - добавлена регрессионная проверка, запрещающая возврат к широкому auth selector.
 
 Это точечная корректировка, не меняющая подтверждённый Givee verification flow. Runtime E2E по-прежнему не считается выполненным до проверки в реальной авторизованной browser-сессии.
+
+
+## 2026-11-17 — отдельный безопасный runner для одного verification cycle
+
+Добавлен `src/givee_collector/givee_verification_runner.py`.
+
+Назначение runner:
+- открыть один Givee event URL;
+- использовать отдельный persistent Playwright profile directory для одного аккаунта;
+- выполнить только уже подтверждённый browser/DOM verification flow;
+- вернуть `SUCCESS`, `FAILED`, `SKIPPED` или `NEEDS_USER_ACTION`;
+- завершить браузерный context после цикла.
+
+Ограничения:
+- runner не принимает пароль, cookies или токены через CLI;
+- секреты не выводятся в stdout;
+- reward claim не выполняется;
+- CAPTCHA/anti-bot bypass не выполняется;
+- для авторизации используется только ручная сессия в выделенном профиле.
+
+### Почему нужен отдельный persistent profile
+
+Текущий `GiveeClient` создаёт новый browser context для read-only discovery. Это правильно для исследования, но не подходит как способ сохранить авторизованную пользовательскую сессию между запусками.
+
+Runner поэтому использует Playwright `launch_persistent_context` с каталогом профиля, который явно передаёт пользователь. Это позволяет позже привязать один профиль к одному аккаунту без хранения пароля в проекте.
+
+**Не использовать основной Chrome/Edge профиль.** Для каждого аккаунта нужен отдельный профиль проекта. Перед запуском persistent context основной браузер с этим профилем должен быть закрыт.
+
+### Пример ручного запуска
+
+```bash
+python -m givee_collector.givee_verification_runner \
+  --event-url https://givee.club/en/event/1508 \
+  --profile-dir ./runtime/profiles/account-1
+```
+
+Первый запуск должен выполняться без `--headless`, чтобы пользователь мог вручную авторизоваться, если это потребуется. После успешной ручной авторизации следующий запуск использует сохранённую сессию в том же dedicated profile.
+
+Это ещё не multi-account engine и не reward engine. Это минимальный контролируемый мост между существующей Playwright-инфраструктурой и реальным Givee verification cycle.
+
+## 2026-11-17 — runner: ручная авторизация без закрытия браузера
+
+При проверке сценария запуска обнаружен практический недостаток предыдущей версии runner: при редиректе на /account/auth браузерный context закрывался сразу после возврата NEEDS_USER_ACTION. Это не позволяло использовать runner как удобную точку первого запуска на ПК.
+
+Исправлено точечно:
+- добавлен --wait-for-login;
+- при обычном (не headless) запуске runner может ждать, пока пользователь завершит обычную авторизацию в выделенном Givee-профиле;
+- ожидание ограничено --timeout-ms;
+- после выхода со страницы /account/auth runner продолжает тот же verification cycle;
+- при таймауте возвращается NEEDS_USER_ACTION;
+- headless + --wait-for-login намеренно не пытается ждать интерактивную авторизацию.
+
+Новые тесты проверяют импорт runner и наличие coroutine для ручного auth wait.
+
+### CI
+
+После изменения runner CI успешно завершён:
+- workflow: CI;
+- run: #376;
+- commit: 99d2f93a84320d64e0e0f36cafa73b38076125a9;
+- conclusion: success.
+
+### Фактическое ограничение текущего этапа
+
+На текущем устройстве пользователя нет ПК, поэтому реальный авторизованный E2E cycle сейчас не запускается. Это не ошибка кода: для него нужен доступ к выделенному persistent browser profile с легитимной Givee-сессией.
+
+Firecrawl не заменяет этот профиль: его browser session изолирована и в текущей проверке была неавторизована. TinyFish не используется из-за завершения бесплатного периода.
+
+Следовательно, Stage 16 сейчас находится в состоянии:
+
+CODE + TESTS + SAFE RUNNER + CI PASS
+→ ожидает AUTHENTICATED E2E на выделенном профиле
+
+Не переходить к reward claim и не реализовывать guessed HTTP client до подтверждения реального цикла.
+
+
+## 2026-11-18 — подготовлен reward flow с разрешённым CAPTCHA provider
+
+После уточнения требований проекта CAPTCHA-интеграция не исключается из reward flow.
+
+Добавлено:
+- реальный TwoCaptchaProvider для API v2;
+- чтение API key только из runtime-конфигурации CAPTCHA_API_KEY;
+- поддержка hCaptcha, которая наблюдена в финальной Givee event form;
+- polling результата 2Captcha с ограниченным timeout;
+- отсутствие CAPTCHA token, API key и provider credentials в результатах/логах;
+- GiveeRewardSubmitter, который использует обычную Givee browser form #event-form;
+- автоматическое заполнение hidden actions JSON из уже полученных data-result;
+- извлечение data-sitekey из текущего Givee hCaptcha widget;
+- передача полученного CAPTCHA token в стандартные hCaptcha response fields;
+- обычная отправка #submitEventActions;
+- консервативная классификация результата: SUCCESS только при HTTP-ответе без ошибки и явном .alert-success; иначе NEEDS_USER_ACTION/FAILED.
+
+Проверенный внешний API-контракт 2Captcha:
+- POST https://api.2captcha.com/createTask;
+- POST https://api.2captcha.com/getTaskResult;
+- для token-based CAPTCHA используется task ID и последующий polling результата.
+
+Для Givee reward flow остаётся доказанным frontend contract:
+data-result → JSON actions → POST /en/event/enter/{event_id} → hCaptcha → обычная form submission.
+
+### Ограничение текущей реализации
+
+--claim-reward намеренно не отправляет форму, если количество data-result меньше количества parsed required tasks.
+
+Это важно: текущий wishlist-cycle умеет полноценно выполнить только Steam Wishlist task. Event #1508 содержит несколько других обязательных task types. Поэтому один Wishlist success не должен ошибочно превращаться в успешное получение награды.
+
+Таким образом, инфраструктура reward + 2Captcha уже подготовлена, но настоящий полный E2E reward cycle будет тестироваться только после того, как все необходимые task handlers дадут data-result для выбранной раздачи.
+
+
+## 18.11.2026 — 2Captcha расширен на общие browser CAPTCHA точки
+
+По решению проекта 2Captcha используется не только для reward submission, но как общий provider для обнаруженных token-based CAPTCHA.
+
+Добавлено:
+- hcaptcha → HCaptchaTaskProxyless;
+- recaptcha-v2 → RecaptchaV2TaskProxyless;
+- recaptcha-v2-enterprise → RecaptchaV2EnterpriseTaskProxyless;
+- recaptcha-v3 → RecaptchaV3TaskProxyless с поддержкой action/minScore/enterprise/apiDomain;
+- общий browser helper captcha_browser.py, который обнаруживает поддерживаемый widget на текущей странице и инжектирует полученный token в стандартные response fields;
+- применение helper в Givee auth, Steam auth, Givee verification и reward submission.
+
+API key остаётся только runtime configuration через CAPTCHA_API_KEY. Ключ и CAPTCHA token не записываются в GitHub или обычные логи.
+
+Важно: это не заменяет обязательную ручную обработку SMS/phone verification и других неподдерживаемых обязательных проверок.
+
+## 18.11.2026 — составной task cycle
+
+Подготовлен минимальный полный browser-first цикл для event #1514:
+- подтверждение email;
+- Steam Profile Level 1+;
+- Wishlist игры.
+
+Для EMAIL_CONFIRMATION и STEAM_LEVEL capability registry теперь использует GiveeBrowserVerifier как штатный verification handler. Для STEAM_WISHLIST сохраняется двухфазная схема Steam action → Givee verification.
+
+Новый GiveeEventCycleRunner не делает вид, что unsupported task выполнен: если среди required tasks встречается неподдерживаемый тип, цикл останавливается с NEEDS_USER_ACTION.
+
+Добавлены unit tests:
+- успешное выполнение email + level + wishlist;
+- остановка на unsupported Discord task.
+
+Следующий обязательный этап — CI на актуальном head и затем один реальный authenticated E2E на echo_base_009. Только после доказанного task cycle можно включать reward claim в live запуск.
+## 18.11.2026 — исправлен production wiring полного task cycle
+
+Проверка кода выявила важный разрыв: GiveeEventCycleRunner был создан, но CLI run_wishlist_cycle ещё использовал старый SteamWishlistCycleRunner. Поэтому предыдущая формулировка о подготовленном полном цикле была преждевременной.
+
+Исправлено:
+- production runner теперь вызывает GiveeEventCycleRunner;
+- EMAIL_CONFIRMATION и STEAM_LEVEL реально проходят через GiveeBrowserVerifier;
+- STEAM_WISHLIST проходит SteamWishlistHandler → GiveeBrowserVerifier;
+- reward submission по-прежнему разрешается только после получения data-result для всех parsed required tasks;
+- общий TwoCaptchaProvider передаётся во все browser verification/reward paths.
+
+После этого исправления полный цикл #1514 действительно представлен в production wiring, но live E2E ещё не доказан.
+
+
+
+## 2026-11-18 — Stage 16: устранено хрупкое сопоставление Givee verification result
+
+В givee_verification_runner.py найдено хрупкое место: Wishlist GiveeVerificationResult выбирался по тексту message и числу verified_tasks. Это не являлось надёжным идентификатором task instance.
+
+Исправлено точечно: результат берётся по индексу конкретного GiveeTask в полном parsed task list. Добавлен regression test.
+
+Commits: 2a3f211c19f6abea670cd9c2c68e8229fdb1053a, b66a705b6465145591ee1ecc47d9b74c075c6a7f.
+
+CI для актуального head пока не подтверждён; authenticated E2E не выполняется до получения зелёного CI.
+
+
+## 21.11.2026 — reward payload сделан явным
+
+При ревизии reward submission обнаружено, что уже собранные data-result передавались в GiveeRewardSubmitter, но hidden field actions явно не заполнялся кодом и оставлялся на ответственность client-side click handler.
+
+Исправление:
+- input[name='actions'] теперь получает JSON-массив всех action_results непосредственно перед штатным #submitEventActions;
+- отсутствие hidden field считается NEEDS_USER_ACTION;
+- добавлен regression test.
+
+Это остаётся browser-first реализацией: форма отправляется штатной кнопкой, CAPTCHA проходит через существующий TwoCaptchaProvider, guessed backend endpoint не добавляется.
+
+Следующий контроль — дождаться зелёного CI на новом head и затем выполнить один локальный authenticated E2E на echo_base_009.
+ 
+
+## 21.11.2026 — correction: hidden reward field
+
+Первоначальный точечный reward payload fix использовал locator.fill() для hidden input[name='actions']. При ревизии это признано ненадёжным для скрытого input.
+
+Исправлено:
+- JSON action_results теперь записывается в hidden field через DOM evaluation;
+- regression test моделирует этот путь;
+- штатная кнопка #submitEventActions и существующий CAPTCHA flow не меняются.
+
+Следующий контроль — зелёный CI и затем один локальный authenticated E2E.
+
+## 21.11.2026 — repair reward regression fixture
+
+Исправлен только test fixture reward submission после перехода на общий
+browser CAPTCHA helper: selector hCaptcha, `locator.first`, click и
+awaitable navigation result приведены к актуальному контракту Playwright.
+Production reward flow не менялся.
+
+`py -3.15 -m pytest -m "not integration" -q` проходит. Live integration
+tests для Givee/Steam не считаются пройденными: их запуск завис без timeout
+и был остановлен; authenticated E2E остаётся `NEEDS_USER_ACTION`.
+
+Commit `8dc1a5d` отправлен в `feat/givee-verification-runner`; GitHub
+connector пока не возвращает CI status для этого commit, поэтому CI не
+считается подтверждённым.
+
+## 21.11.2026 — static audit safety fixes
+
+Точечно исправлены три подтверждённых риска перед live E2E:
+- `verify_all()` теперь возвращает `FAILED` или `NEEDS_USER_ACTION` по
+  результату общего CAPTCHA helper, а не может ошибочно сообщить `SUCCESS`;
+- URL в optional verification trace редактирует чувствительные query fields;
+- флаг `--claim-reward` разрешён только для полного
+  `--wishlist-cycle-event-url`, где реально существует reward path.
+
+Добавлены regression tests. `py -3.15 -m pytest -m "not integration" -q`
+проходит. Durable history для результатов Stage 16 не реализована и не
+добавлялась без согласованной модели; это отдельная будущая задача, не
+доказательство live E2E.
+
+## 21.11.2026 — локальная контрольная проверка ветки runner
+
+Проверена ветка `feat/givee-verification-runner` на commit `3944d07`.
+
+- рабочее дерево чистое и соответствует `origin/feat/givee-verification-runner`;
+- PR #56 открыт в `main`, имеет состояние mergeable `CLEAN`;
+- два GitHub CI smoke-check для актуальной ветки завершились `SUCCESS`;
+- отдельный persistent profile для тестового аккаунта существует локально;
+- `CAPTCHA_API_KEY` в runtime environment текущего запуска отсутствует.
+
+Поэтому authenticated Givee/Steam E2E и получение награды в этом запуске
+не выполнялись: без runtime-ключа нельзя подтвердить разрешённый CAPTCHA
+flow. Пароли, cookies, MaFile, browser storage, CAPTCHA tokens и значения
+ключей не читались, не записывались и не публиковались.
+
+Контрольные тесты прошли без integration marker:
+
+```bash
+py -3.15 -m pytest -q tests/test_givee_verification_runner.py tests/test_givee_event_cycle.py tests/test_givee_reward.py tests/test_captcha.py tests/test_verification_contract.py
+py -3.15 -m pytest -q -m "not integration"
+```
+
+Durable persistence Stage 16 по-прежнему отсутствует: Vault не заменяет
+историю events/tasks/task results/reward results/errors. Это отдельный
+будущий этап, а не причина подменять результат E2E на `SUCCESS`.
+
+## 21.11.2026 — Vault-to-runner preflight
+
+Перед browser cycle runner может загрузить конкретный encrypted Vault account
+через интерактивный unlock и сравнить имя account record с именем dedicated
+profile directory. Это предотвращает смешивание Vault account и browser state
+ещё до запуска Chrome. Bridge возвращает только SteamID64, account name и
+безопасный object identifier; он не передаёт MaFile/session material в browser.
+
+Если token CAPTCHA нужен и `CAPTCHA_API_KEY` отсутствует, browser helper
+возвращает `NEEDS_USER_ACTION` с сообщением `CAPTCHA_API_KEY missing`. Полный
+authenticated E2E #1514 на `echo_base_009` пока не запускался.
+
+Code path подтверждён двумя GitHub Actions `smoke` check для commit `c1a257a`.

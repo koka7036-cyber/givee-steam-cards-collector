@@ -15,6 +15,8 @@ class GiveeEvent:
     event_id: str
     url: str
     title: str
+    event_type: str = "UNKNOWN"
+    indicators: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -27,7 +29,7 @@ class GiveeSessionState:
 
 
 class GiveeClient:
-    """Read-only Givee client for Stage 5.
+    """Read-only Givee client for the public event surface.
 
     This client deliberately does not execute giveaway tasks or claim rewards.
     """
@@ -53,12 +55,7 @@ class GiveeClient:
         return self._page
 
     async def check_authentication(self) -> GiveeSessionState:
-        """Infer authentication state from the visible account navigation.
-
-        The result is intentionally conservative: absence of a login link is
-        not treated as proof of authentication unless an account link is
-        visible.
-        """
+        """Infer authentication state from the visible account navigation."""
         page = self._require_page()
         login_link = page.get_by_role("link", name="Login", exact=True)
         login_found = await login_link.count() > 0
@@ -75,6 +72,7 @@ class GiveeClient:
         page = self._require_page()
         links = page.locator('a[href*="/event/"]')
         await links.first.wait_for(state="attached", timeout=30_000)
+
         result: list[GiveeEvent] = []
         seen: set[str] = set()
 
@@ -87,16 +85,35 @@ class GiveeClient:
             absolute_url = urljoin(page.url, href)
             parsed = urlparse(absolute_url)
             parts = [part for part in parsed.path.split("/") if part]
+
             if len(parts) < 2 or parts[-2] != "event":
                 continue
 
             event_id = parts[-1]
-            canonical_url = urljoin(f"{self._base_url}/", f"event/{event_id}")
             if event_id in seen:
                 continue
 
-            title = (await link.inner_text()).strip()
-            result.append(GiveeEvent(event_id=event_id, url=canonical_url, title=title))
+            link_text = await link.inner_text()
+            title = self._extract_event_title(link_text)
+            if not title:
+                continue
+
+            event_type = self._extract_event_type(link_text)
+            indicators = self._extract_indicators(link_text)
+
+            canonical_url = urljoin(
+                f"{self._base_url}/",
+                f"event/{event_id}",
+            )
+            result.append(
+                GiveeEvent(
+                    event_id=event_id,
+                    url=canonical_url,
+                    title=title,
+                    event_type=event_type,
+                    indicators=indicators,
+                )
+            )
             seen.add(event_id)
 
         return result
@@ -113,6 +130,36 @@ class GiveeClient:
             await self._context.close()
             self._context = None
             self._page = None
+
+    @staticmethod
+    def _extract_event_title(link_text: str) -> str:
+        """Extract the event title from the first non-empty card line."""
+        for line in link_text.splitlines():
+            title = " ".join(line.split()).strip()
+            if title:
+                return title
+        return ""
+
+    @staticmethod
+    def _extract_event_type(link_text: str) -> str:
+        text = link_text.lower()
+        if "promo" in text or "instant reward" in text or "instant giveaway" in text:
+            return "PROMO"
+        if "raffle" in text:
+            return "RAFFLE"
+        return "UNKNOWN"
+
+    @staticmethod
+    def _extract_indicators(link_text: str) -> tuple[str, ...]:
+        text = link_text.lower()
+        patterns = (
+            ("steam_trading_cards", "steam trading cards"),
+            ("steam_achievements", "steam achievements"),
+            ("steam_library_plus_one", "+1 to steam library"),
+            ("positive_reviews", "positive reviews"),
+            ("removed_from_steam", "removed from steam"),
+        )
+        return tuple(label for label, marker in patterns if marker in text)
 
     def _require_page(self) -> Page:
         if self._page is None:

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+
 from .task_parser import GiveeTask
 
 
@@ -42,6 +43,9 @@ class LocatorLike(Protocol):
     async def click(self) -> None:
         """Click the first matching element."""
 
+    def locator(self, selector: str) -> "LocatorLike":
+        """Return a nested locator."""
+
 
 class PageLike(Protocol):
     url: str
@@ -55,6 +59,18 @@ class PageLike(Protocol):
 
 class SteamWishlistHandler:
     """Move one Steam game to the wishlist and verify the Steam-side state."""
+
+    _WISHLIST_SUCCESS_SELECTORS = (
+        "#add_to_wishlist_area_success",
+        ".queue_wishlist_ctn .queue_btn_active",
+        ".btn_wishlist_active",
+    )
+    _WISHLIST_ADD_SELECTORS = (
+        "#add_to_wishlist_area",
+        ".queue_wishlist_ctn .add_to_wishlist",
+        ".queue_wishlist_ctn .queue_wishlist_button",
+        'a[href*="AddToWishlist"]',
+    )
 
     async def execute(
         self,
@@ -87,33 +103,26 @@ class SteamWishlistHandler:
                     reason="steam_login_required",
                 )
 
-            success_area = page.locator("#add_to_wishlist_area_success")
-            if await success_area.count() > 0 and await success_area.is_visible():
+            if await self._first_visible(page, self._WISHLIST_SUCCESS_SELECTORS):
                 return TaskExecutionResult(
                     task_id=task.task_id,
                     status="SUCCESS",
                     reason="already_on_wishlist",
                 )
 
-            add_area = page.locator("#add_to_wishlist_area")
-            if await add_area.count() == 0 or not await add_area.is_visible():
+            add_control = await self._first_visible(
+                page, self._WISHLIST_ADD_SELECTORS
+            )
+            if add_control is None:
                 return TaskExecutionResult(
                     task_id=task.task_id,
                     status="NEEDS_USER_ACTION",
                     reason="wishlist_control_not_available",
                 )
 
-            add_button = add_area.locator("a")
-            if await add_button.count() == 0:
-                return TaskExecutionResult(
-                    task_id=task.task_id,
-                    status="NEEDS_USER_ACTION",
-                    reason="wishlist_button_not_available",
-                )
+            await add_control.click()
 
-            await add_button.click()
-
-            if await success_area.count() > 0 and await success_area.is_visible():
+            if await self._first_visible(page, self._WISHLIST_SUCCESS_SELECTORS):
                 return TaskExecutionResult(
                     task_id=task.task_id,
                     status="SUCCESS",
@@ -139,3 +148,15 @@ class SteamWishlistHandler:
                 status="FAILED",
                 reason=f"steam_action_error:{type(exc).__name__}",
             )
+
+    async def _first_visible(
+        self,
+        page: PageLike,
+        selectors: tuple[str, ...],
+    ) -> LocatorLike | None:
+        """Return the first visible matching control from known Steam variants."""
+        for selector in selectors:
+            locator = page.locator(selector)
+            if await locator.count() > 0 and await locator.is_visible():
+                return locator
+        return None

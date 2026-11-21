@@ -1,0 +1,705 @@
+"""Explicit browser runner for one authenticated Givee verification cycle.
+
+The runner uses a dedicated persistent Google Chrome profile supplied by
+the user. It never reads or prints credentials, cookies, tokens, or browser
+storage. It verifies Givee tasks only; reward submission is deliberately
+out of scope.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import getpass
+import json
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
+
+from playwright.async_api import Page, async_playwright
+
+from .event_analyzer import GiveeEventAnalyzer
+from .captcha import TwoCaptchaProvider
+from .captcha_browser import solve_page_captcha
+from .givee_reward import GiveeRewardSubmitter
+from .givee_event_cycle import GiveeEventCycleRunner
+from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
+from .runtime_account import RuntimeAccount, RuntimeAccountError, load_runtime_account
+from .steam_wishlist_cycle import SteamWishlistCycleResult
+from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
+from .task_parser import GiveeTaskParser
+
+
+def validate_givee_url(url: str) -> str:
+    """Validate a Givee HTTPS URL."""
+    parsed = urlparse(url)
+
+    if parsed.scheme != "https" or parsed.netloc != "givee.club":
+        raise ValueError("URL must be an HTTPS URL on givee.club")
+
+    return url
+
+
+def validate_event_url(event_url: str) -> str:
+    """Validate a Givee event URL without network access."""
+    validate_givee_url(event_url)
+    parsed = urlparse(event_url)
+
+    if "/event/" not in parsed.path:
+        raise ValueError("event_url must point to a Givee event")
+
+    return event_url
+
+
+def event_id_from_url(url: str) -> str | None:
+    """Extract the event ID from a Givee event URL, if present."""
+    parsed = urlparse(url)
+    parts = [part for part in parsed.path.split("/") if part]
+
+    try:
+        event_index = parts.index("event")
+    except ValueError:
+        return None
+
+    if event_index + 1 >= len(parts):
+        return None
+
+    event_id = parts[event_index + 1]
+    return event_id or None
+
+
+async def wait_for_auth_exit(
+    page: Page,
+    *,
+    auth_markers: tuple[str, ...],
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled login to leave known authentication URLs."""
+    remaining = timeout_ms
+
+    while remaining > 0:
+        if not any(marker in page.url.lower() for marker in auth_markers):
+            return True
+
+        await asyncio.sleep(poll_ms / 1000)
+        remaining -= poll_ms
+
+    return False
+
+
+async def wait_for_manual_auth(
+    page: Page,
+    *,
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled Givee login to leave its auth URL."""
+    return await wait_for_auth_exit(
+        page,
+        auth_markers=("/account/auth",),
+        timeout_ms=timeout_ms,
+        poll_ms=poll_ms,
+    )
+
+
+
+def _redact_trace_value(value: str) -> str:
+    """Redact credential/token-like values before writing a trace."""
+    sensitive = ("token", "secret", "password", "cookie", "csrf", "captcha", "session")
+
+    try:
+        parsed_json = json.loads(value)
+    except (TypeError, json.JSONDecodeError):
+        parsed_json = None
+
+    if parsed_json is not None:
+        def has_sensitive_key(item) -> bool:
+            if isinstance(item, dict):
+                return any(
+                    any(marker in key.lower() for marker in sensitive)
+                    or has_sensitive_key(val)
+                    for key, val in item.items()
+                )
+            if isinstance(item, list):
+                return any(has_sensitive_key(val) for val in item)
+            return False
+
+        if not has_sensitive_key(parsed_json):
+            return value
+
+        def redact_json(item):
+            if isinstance(item, dict):
+                return {
+                    key: "[REDACTED]"
+                    if any(marker in key.lower() for marker in sensitive)
+                    else redact_json(val)
+                    for key, val in item.items()
+                }
+            if isinstance(item, list):
+                return [redact_json(val) for val in item]
+            return item
+
+        return json.dumps(redact_json(parsed_json), ensure_ascii=False)
+
+    try:
+        pairs = parse_qsl(value, keep_blank_values=True)
+    except ValueError:
+        return value
+
+    if not pairs:
+        return value
+
+    redacted = []
+    for key, val in pairs:
+        if any(marker in key.lower() for marker in sensitive):
+            redacted.append((key, "[REDACTED]"))
+        else:
+            redacted.append((key, val))
+    return urlencode(redacted)
+
+
+def _redact_trace_url(url: str) -> str:
+    """Redact sensitive query parameters before persisting a trace URL."""
+    parsed = urlparse(url)
+    if not parsed.query:
+        return url
+    return urlunparse(parsed._replace(query=_redact_trace_value(parsed.query)))
+
+
+async def capture_givee_verification_exchange(
+    page: Page,
+    trace_path: Path,
+) -> None:
+    """Capture one Givee action-check exchange without credentials or cookies."""
+    pending: dict[int, dict[str, object]] = {}
+
+    def on_request(request) -> None:
+        parsed = urlparse(request.url)
+        if request.method.upper() != "POST" or "/action/check/" not in parsed.path:
+            return
+        pending[id(request)] = {
+            "request": {
+                "url": _redact_trace_url(request.url),
+                "method": request.method,
+                "body": _redact_trace_value(request.post_data or ""),
+            }
+        }
+
+    async def on_response(response) -> None:
+        request = response.request
+        item = pending.pop(id(request), None)
+        if item is None:
+            return
+        try:
+            response_body = await response.text()
+        except Exception:
+            response_body = "[UNAVAILABLE]"
+        item["response"] = {
+            "status": response.status,
+            "body": _redact_trace_value(response_body),
+        }
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
+        trace_path.write_text(
+            json.dumps(item, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    page.on("request", on_request)
+    page.on("response", on_response)
+
+
+async def wait_for_steam_auth(
+    page: Page,
+    *,
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled Steam login to leave its login URL."""
+    return await wait_for_auth_exit(
+        page,
+        auth_markers=("/login",),
+        timeout_ms=timeout_ms,
+        poll_ms=poll_ms,
+    )
+
+
+async def run_verification(
+    *,
+    start_url: str | None = None,
+    event_url: str | None = None,
+    profile_dir: Path,
+    headless: bool = False,
+    timeout_ms: int = 30_000,
+    wait_for_login: bool = False,
+    runtime_account: RuntimeAccount | None = None,
+) -> GiveeVerificationResult:
+    """Open one dedicated persistent Chrome profile and run the requested cycle."""
+    if bool(start_url) == bool(event_url):
+        raise ValueError("Exactly one of start_url or event_url must be provided")
+
+    target_url = (
+        validate_givee_url(start_url)
+        if start_url is not None
+        else validate_event_url(event_url)
+    )
+
+    profile_dir = _resolve_runtime_profile(profile_dir, runtime_account)
+    profile_dir.mkdir(parents=True, exist_ok=True)
+
+    async with async_playwright() as playwright:
+        context = await playwright.chromium.launch_persistent_context(
+            user_data_dir=str(profile_dir),
+            headless=headless,
+            channel="chrome",
+        )
+
+        try:
+            page = await context.new_page()
+            await page.goto(target_url, wait_until="domcontentloaded")
+
+            if "/account/auth" in page.url:
+                captcha_result = await solve_page_captcha(
+                    page,
+                    TwoCaptchaProvider(),
+                    timeout_ms=timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return GiveeVerificationResult(
+                        status="FAILED",
+                        verified_tasks=0,
+                        message=f"Givee login CAPTCHA failed: {captcha_result.message}",
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=0,
+                        message=f"Givee login CAPTCHA requires action: {captcha_result.message}",
+                    )
+
+                if not wait_for_login or headless:
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=0,
+                        message=(
+                            "Givee redirected to authentication. "
+                            "Sign in manually in this dedicated profile and retry."
+                        ),
+                    )
+
+                authenticated = await wait_for_manual_auth(
+                    page,
+                    timeout_ms=timeout_ms,
+                )
+
+                if not authenticated:
+                    return GiveeVerificationResult(
+                        status="NEEDS_USER_ACTION",
+                        verified_tasks=0,
+                        message=(
+                            "Manual Givee authentication did not complete "
+                            f"within {timeout_ms} ms."
+                        ),
+                    )
+
+            if start_url is not None:
+                print("Givee start page is open.")
+                print(f"Current URL: {page.url}")
+                print("Browser will remain open until you press Ctrl+C.")
+
+                while True:
+                    await asyncio.sleep(1)
+
+            verifier = GiveeBrowserVerifier(
+                page,
+                timeout_ms=timeout_ms,
+                captcha_provider=TwoCaptchaProvider(),
+            )
+
+            return await verifier.verify_all()
+
+        finally:
+            await context.close()
+
+
+async def run_wishlist_cycle(
+    *,
+    event_url: str,
+    profile_dir: Path,
+    wishlist_occurrence: int = 1,
+    headless: bool = False,
+    timeout_ms: int = 30_000,
+    wait_for_login: bool = False,
+    verification_trace_path: Path | None = None,
+    claim_reward: bool = False,
+    runtime_account: RuntimeAccount | None = None,
+) -> SteamWishlistCycleResult:
+    """Run one real Steam Wishlist -> Givee verification cycle."""
+    if wishlist_occurrence < 1:
+        raise ValueError("wishlist_occurrence must be >= 1")
+
+    target_url = validate_event_url(event_url)
+    target_event_id = event_id_from_url(target_url)
+    if target_event_id is None:
+        raise ValueError("event_url must contain a Givee event ID")
+
+    profile_dir = _resolve_runtime_profile(profile_dir, runtime_account)
+    profile_dir.mkdir(parents=True, exist_ok=True)
+
+    async with async_playwright() as playwright:
+        context = await playwright.chromium.launch_persistent_context(
+            user_data_dir=str(profile_dir),
+            headless=headless,
+            channel="chrome",
+        )
+
+        try:
+            givee_page = await context.new_page()
+            await givee_page.goto(target_url, wait_until="domcontentloaded")
+
+            if "/account/auth" in givee_page.url:
+                captcha_result = await solve_page_captcha(
+                    givee_page,
+                    TwoCaptchaProvider(),
+                    timeout_ms=timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return _cycle_needs_user_action(
+                        f"Givee login CAPTCHA failed: {captcha_result.message}"
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return _cycle_needs_user_action(
+                        f"Givee login CAPTCHA requires action: {captcha_result.message}"
+                    )
+
+                if not wait_for_login or headless:
+                    return _cycle_needs_user_action(
+                        "Givee requires authentication before the Wishlist cycle can start."
+                    )
+                authenticated = await wait_for_manual_auth(
+                    givee_page, timeout_ms=timeout_ms
+                )
+                if not authenticated:
+                    return _cycle_needs_user_action(
+                        f"Manual Givee authentication did not complete within {timeout_ms} ms."
+                    )
+
+            observed_event_id = event_id_from_url(givee_page.url)
+            if observed_event_id != target_event_id:
+                return _cycle_needs_user_action(
+                    "Givee redirected to a different event. "
+                    f"Requested event_id={target_event_id}, "
+                    f"observed event_id={observed_event_id!r}, "
+                    f"current_url={givee_page.url!r}."
+                )
+
+            try:
+                await givee_page.locator(
+                    ".event-actions .event-action-label"
+                ).first.wait_for(timeout=timeout_ms)
+            except Exception as exc:
+                return _cycle_needs_user_action(
+                    "Givee event action rows were not available after "
+                    f"{timeout_ms} ms. Current URL: {givee_page.url}. "
+                    f"Page title: {await givee_page.title()!r}. "
+                    f"Reason: {type(exc).__name__}."
+                )
+
+            analysis = await GiveeEventAnalyzer().analyze(
+                givee_page, event_id=target_event_id
+            )
+            if not analysis.steam_app_id or not analysis.steam_store_url:
+                return _cycle_needs_user_action(
+                    "Givee event has no single resolved Steam AppID/store URL."
+                )
+
+            tasks = GiveeTaskParser().parse(
+                analysis.tasks, event_id=analysis.event_id
+            )
+            wishlist_tasks = [
+                task for task in tasks if task.type == "STEAM_WISHLIST"
+            ]
+            if len(wishlist_tasks) < wishlist_occurrence:
+                task_summary = ", ".join(
+                    f"{task.task_id}:{task.type}:{task.source_description!r}"
+                    for task in tasks
+                )
+                print(
+                    "Givee task diagnostic: "
+                    f"current_url={givee_page.url!r}; "
+                    f"task_count={len(tasks)}; "
+                    f"tasks=[{task_summary}]"
+                )
+                return _cycle_needs_user_action(
+                    f"Wishlist occurrence {wishlist_occurrence} was not found on the event page."
+                )
+
+            task = wishlist_tasks[wishlist_occurrence - 1]
+            steam_page = await context.new_page()
+            await steam_page.goto(
+                analysis.steam_store_url, wait_until="domcontentloaded"
+            )
+
+            if "/login" in steam_page.url.lower():
+                captcha_result = await solve_page_captcha(
+                    steam_page,
+                    TwoCaptchaProvider(),
+                    timeout_ms=timeout_ms,
+                )
+                if captcha_result.status == "FAILED":
+                    return _cycle_needs_user_action(
+                        f"Steam login CAPTCHA failed: {captcha_result.message}"
+                    )
+                if captcha_result.status == "NEEDS_USER_ACTION":
+                    return _cycle_needs_user_action(
+                        f"Steam login CAPTCHA requires action: {captcha_result.message}"
+                    )
+
+                if not wait_for_login or headless:
+                    return _cycle_needs_user_action(
+                        "Steam requires authentication before the Wishlist cycle can continue."
+                    )
+                authenticated = await wait_for_steam_auth(
+                    steam_page, timeout_ms=timeout_ms
+                )
+                if not authenticated:
+                    return _cycle_needs_user_action(
+                        f"Manual Steam authentication did not complete within {timeout_ms} ms."
+                    )
+
+            if verification_trace_path is not None:
+                await capture_givee_verification_exchange(
+                    givee_page, verification_trace_path
+                )
+
+            event_cycle_result = await GiveeEventCycleRunner(
+                captcha_provider=TwoCaptchaProvider(),
+            ).run(
+                tasks=tasks,
+                givee_page=givee_page,
+                steam_page=steam_page,
+                steam_context=SteamWishlistTaskContext(
+                    app_id=analysis.steam_app_id,
+                    store_url=analysis.steam_store_url,
+                ),
+            )
+
+            wishlist_steam_result = next(
+                (
+                    item
+                    for item in event_cycle_result.task_results
+                    if item.task_id == task.task_id
+                ),
+                TaskExecutionResult(
+                    task_id=task.task_id,
+                    status="FAILED",
+                    reason="wishlist_result_missing_from_event_cycle",
+                ),
+            )
+            wishlist_givee_result = _givee_result_for_task(
+                task,
+                tasks,
+                event_cycle_result.givee_results,
+            )
+            cycle_result = SteamWishlistCycleResult(
+                task_id=task.task_id,
+                status=event_cycle_result.status,
+                steam_result=wishlist_steam_result,
+                givee_result=wishlist_givee_result,
+                reason=event_cycle_result.reason,
+            )
+
+            if not claim_reward or cycle_result.status != "SUCCESS":
+                return cycle_result
+
+            verifier = GiveeBrowserVerifier(
+                givee_page,
+                timeout_ms=timeout_ms,
+                captcha_provider=TwoCaptchaProvider(),
+            )
+            action_results = await verifier.collect_action_results()
+            if len(action_results) != len(tasks):
+                return _cycle_needs_user_action(
+                    "Reward claim was requested, but Givee has not produced "
+                    f"results for every required task: "
+                    f"{len(action_results)}/{len(tasks)}."
+                )
+
+            reward_result = await GiveeRewardSubmitter(
+                givee_page,
+                TwoCaptchaProvider(),
+                timeout_ms=timeout_ms,
+            ).submit(
+                event_id=target_event_id,
+                action_results=action_results,
+            )
+
+            return SteamWishlistCycleResult(
+                task_id=cycle_result.task_id,
+                status=reward_result.status,
+                steam_result=cycle_result.steam_result,
+                givee_result=cycle_result.givee_result,
+                reason=f"givee_reward:{reward_result.message}",
+            )
+        finally:
+            await context.close()
+
+
+def _givee_result_for_task(
+    task,
+    tasks,
+    givee_results: tuple[GiveeVerificationResult, ...],
+) -> GiveeVerificationResult | None:
+    """Map a successful event-cycle result back to its concrete task instance."""
+    try:
+        task_index = tasks.index(task)
+    except ValueError:
+        return None
+
+    if task_index >= len(givee_results):
+        return None
+
+    return givee_results[task_index]
+
+
+def _cycle_needs_user_action(message: str) -> SteamWishlistCycleResult:
+    """Create a conservative result when a runtime precondition blocks execution."""
+    steam_result = TaskExecutionResult(
+        task_id="runtime",
+        status="NEEDS_USER_ACTION",
+        reason="runtime_precondition",
+    )
+    return SteamWishlistCycleResult(
+        task_id="runtime",
+        status="NEEDS_USER_ACTION",
+        steam_result=steam_result,
+        givee_result=None,
+        reason=message,
+    )
+
+
+def _resolve_runtime_profile(
+    profile_dir: Path,
+    runtime_account: RuntimeAccount | None,
+) -> Path:
+    """Refuse a profile that is not the one validated from the Vault."""
+    resolved_profile = profile_dir.resolve()
+    if runtime_account is None:
+        return resolved_profile
+    if resolved_profile != runtime_account.profile_dir:
+        raise ValueError("runtime account profile does not match --profile-dir")
+    return resolved_profile
+
+
+def _load_runtime_account_from_args(args, parser: argparse.ArgumentParser) -> RuntimeAccount | None:
+    """Load optional Vault identity after an interactive, non-logged unlock."""
+    if bool(args.vault_path) != bool(args.steam_id64):
+        parser.error("--vault-path and --steam-id64 must be provided together.")
+    if not args.vault_path:
+        return None
+
+    master_password = getpass.getpass("Vault master password: ")
+    try:
+        return load_runtime_account(
+            vault_path=Path(args.vault_path),
+            master_password=master_password,
+            steam_id64=args.steam_id64,
+            profile_dir=Path(args.profile_dir),
+        )
+    except (OSError, RuntimeAccountError) as exc:
+        parser.error(f"Vault runtime account could not be loaded: {exc}")
+
+
+def validate_reward_claim_mode(
+    *,
+    claim_reward: bool,
+    wishlist_cycle_event_url: str | None,
+) -> None:
+    """Reject reward claims outside the complete task-cycle command path."""
+    if claim_reward and wishlist_cycle_event_url is None:
+        raise ValueError(
+            "--claim-reward requires --wishlist-cycle-event-url."
+        )
+
+
+def main() -> int:
+    """Run one explicit Givee browser cycle from the command line."""
+    parser = argparse.ArgumentParser(
+        prog="givee-verify",
+        description="Run one Givee browser verification cycle.",
+    )
+
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--event-url")
+    group.add_argument("--start-url")
+    group.add_argument("--wishlist-cycle-event-url")
+
+    parser.add_argument("--profile-dir", required=True)
+    parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--wait-for-login", action="store_true")
+    parser.add_argument("--timeout-ms", type=int, default=30_000)
+    parser.add_argument("--verification-trace-path")
+    parser.add_argument("--vault-path")
+    parser.add_argument("--steam-id64")
+    parser.add_argument(
+        "--claim-reward",
+        action="store_true",
+        help="Submit the Givee reward form after all required task results are present.",
+    )
+
+    args = parser.parse_args()
+
+    try:
+        validate_reward_claim_mode(
+            claim_reward=args.claim_reward,
+            wishlist_cycle_event_url=args.wishlist_cycle_event_url,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    runtime_account = _load_runtime_account_from_args(args, parser)
+
+    if args.wishlist_cycle_event_url is not None:
+        result = asyncio.run(
+            run_wishlist_cycle(
+                event_url=args.wishlist_cycle_event_url,
+                profile_dir=Path(args.profile_dir),
+                headless=args.headless,
+                timeout_ms=args.timeout_ms,
+                wait_for_login=args.wait_for_login,
+                verification_trace_path=(
+                    Path(args.verification_trace_path)
+                    if args.verification_trace_path
+                    else None
+                ),
+                claim_reward=args.claim_reward,
+                runtime_account=runtime_account,
+            )
+        )
+        print(
+            f"{result.status}: {result.reason} "
+            f"(task_id={result.task_id})"
+        )
+        return 0 if result.status in {"SUCCESS", "SKIPPED"} else 1
+
+    result = asyncio.run(
+        run_verification(
+            start_url=args.start_url,
+            event_url=args.event_url,
+            profile_dir=Path(args.profile_dir),
+            headless=args.headless,
+            timeout_ms=args.timeout_ms,
+            wait_for_login=args.wait_for_login,
+            runtime_account=runtime_account,
+        )
+    )
+
+    print(
+        f"{result.status}: {result.message} "
+        f"(verified_tasks={result.verified_tasks})"
+    )
+
+    return 0 if result.status in {"SUCCESS", "SKIPPED"} else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
