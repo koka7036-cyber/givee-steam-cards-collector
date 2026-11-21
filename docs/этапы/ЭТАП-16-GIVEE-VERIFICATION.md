@@ -480,3 +480,14 @@ CI для актуального head пока не подтверждён; auth
 - штатная кнопка #submitEventActions и существующий CAPTCHA flow не меняются.
 
 Следующий контроль — зелёный CI и затем один локальный authenticated E2E.
+
+## 21.11.2026 — repair reward regression fixture
+
+Исправлен только test fixture reward submission после перехода на общий
+browser CAPTCHA helper: selector hCaptcha, `locator.first`, click и
+awaitable navigation result приведены к актуальному контракту Playwright.
+Production reward flow не менялся.
+
+`py -3.15 -m pytest -m "not integration" -q` проходит. Live integration
+tests для Givee/Steam не считаются пройденными: их запуск завис без timeout
+и был остановлен; authenticated E2E остаётся `NEEDS_USER_ACTION`.

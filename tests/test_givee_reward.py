@@ -16,6 +16,10 @@ class _FakeLocator:
         self._visible = visible
         self._attribute = attribute
 
+    @property
+    def first(self):
+        return self
+
     async def count(self) -> int:
         return self._count
 
@@ -31,6 +35,9 @@ class _FakeLocator:
     async def evaluate(self, expression: str, value: str) -> None:
         self.value = value
 
+    async def click(self) -> None:
+        self.clicked = True
+
 
 class _FakePage:
     url = "https://givee.club/en/event/1508"
@@ -45,7 +52,7 @@ class _FakePage:
     def locator(self, selector: str) -> _FakeLocator:
         if selector == "#event-form":
             return self.form
-        if selector == "#h-captcha[data-sitekey]":
+        if selector == ".h-captcha[data-sitekey]":
             return self.captcha
         return _FakeLocator()
 
@@ -100,8 +107,12 @@ class _FakeNavigation:
     async def __aexit__(self, exc_type, exc, tb):
         return False
 
-    async def value(self):
-        return self._response
+    @property
+    def value(self):
+        async def response():
+            return self._response
+
+        return response()
 
 
 class _SubmittingPage(_FakePage):
@@ -116,6 +127,8 @@ class _SubmittingPage(_FakePage):
             return self.actions
         if selector == "#submitEventActions":
             return self.submit
+        if selector == ".alert-success, .alert.alert-success":
+            return _FakeLocator(count=1, visible=True)
         return super().locator(selector)
 
     async def evaluate(self, script, token):
