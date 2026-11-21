@@ -491,3 +491,7 @@ Production reward flow не менялся.
 `py -3.15 -m pytest -m "not integration" -q` проходит. Live integration
 tests для Givee/Steam не считаются пройденными: их запуск завис без timeout
 и был остановлен; authenticated E2E остаётся `NEEDS_USER_ACTION`.
+
+Commit `8dc1a5d` отправлен в `feat/givee-verification-runner`; GitHub
+connector пока не возвращает CI status для этого commit, поэтому CI не
+считается подтверждённым.
