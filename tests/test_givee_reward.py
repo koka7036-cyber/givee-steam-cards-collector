@@ -81,3 +81,57 @@ def test_reward_submitter_requires_hcaptcha_widget() -> None:
 
     assert result.status == "NEEDS_USER_ACTION"
     assert "CAPTCHA was not solved" in result.message
+
+
+class _FakeResponse:
+    status = 200
+
+
+class _FakeNavigation:
+    def __init__(self) -> None:
+        self._response = _FakeResponse()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def value(self):
+        return self._response
+
+
+class _SubmittingPage(_FakePage):
+    def __init__(self) -> None:
+        super().__init__(form_count=1, captcha_count=1)
+        self.actions = _FakeLocator(count=1)
+        self.submit = _FakeLocator(count=1, visible=True)
+        self.evaluated = []
+
+    def locator(self, selector: str) -> _FakeLocator:
+        if selector == "input[name='actions']":
+            return self.actions
+        if selector == "#submitEventActions":
+            return self.submit
+        return super().locator(selector)
+
+    async def evaluate(self, script, token):
+        self.evaluated.append(token)
+
+    def expect_navigation(self, **kwargs):
+        return _FakeNavigation()
+
+
+def test_reward_submitter_populates_actions_before_submit() -> None:
+    page = _SubmittingPage()
+
+    result = asyncio.run(
+        GiveeRewardSubmitter(
+            page,
+            _FakeProvider(),
+        ).submit(event_id="1508", action_results=["result-1", "result-2"])
+    )
+
+    assert result.status == "SUCCESS"
+    assert page.actions.value == '["result-1", "result-2"]'
+    assert page.evaluated == ["synthetic-token"]
