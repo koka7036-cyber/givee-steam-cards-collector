@@ -509,3 +509,29 @@ connector пока не возвращает CI status для этого commit,
 проходит. Durable history для результатов Stage 16 не реализована и не
 добавлялась без согласованной модели; это отдельная будущая задача, не
 доказательство live E2E.
+
+## 21.11.2026 — локальная контрольная проверка ветки runner
+
+Проверена ветка `feat/givee-verification-runner` на commit `3944d07`.
+
+- рабочее дерево чистое и соответствует `origin/feat/givee-verification-runner`;
+- PR #56 открыт в `main`, имеет состояние mergeable `CLEAN`;
+- два GitHub CI smoke-check для актуальной ветки завершились `SUCCESS`;
+- отдельный persistent profile для тестового аккаунта существует локально;
+- `CAPTCHA_API_KEY` в runtime environment текущего запуска отсутствует.
+
+Поэтому authenticated Givee/Steam E2E и получение награды в этом запуске
+не выполнялись: без runtime-ключа нельзя подтвердить разрешённый CAPTCHA
+flow. Пароли, cookies, MaFile, browser storage, CAPTCHA tokens и значения
+ключей не читались, не записывались и не публиковались.
+
+Контрольные тесты прошли без integration marker:
+
+```bash
+py -3.15 -m pytest -q tests/test_givee_verification_runner.py tests/test_givee_event_cycle.py tests/test_givee_reward.py tests/test_captcha.py tests/test_verification_contract.py
+py -3.15 -m pytest -q -m "not integration"
+```
+
+Durable persistence Stage 16 по-прежнему отсутствует: Vault не заменяет
+историю events/tasks/task results/reward results/errors. Это отдельный
+будущий этап, а не причина подменять результат E2E на `SUCCESS`.
