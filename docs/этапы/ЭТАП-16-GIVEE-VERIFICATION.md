@@ -454,3 +454,17 @@ API key остаётся только runtime configuration через CAPTCHA_A
 Commits: 2a3f211c19f6abea670cd9c2c68e8229fdb1053a, b66a705b6465145591ee1ecc47d9b74c075c6a7f.
 
 CI для актуального head пока не подтверждён; authenticated E2E не выполняется до получения зелёного CI.
+
+
+## 21.11.2026 — reward payload сделан явным
+
+При ревизии reward submission обнаружено, что уже собранные data-result передавались в GiveeRewardSubmitter, но hidden field actions явно не заполнялся кодом и оставлялся на ответственность client-side click handler.
+
+Исправление:
+- input[name='actions'] теперь получает JSON-массив всех action_results непосредственно перед штатным #submitEventActions;
+- отсутствие hidden field считается NEEDS_USER_ACTION;
+- добавлен regression test.
+
+Это остаётся browser-first реализацией: форма отправляется штатной кнопкой, CAPTCHA проходит через существующий TwoCaptchaProvider, guessed backend endpoint не добавляется.
+
+Следующий контроль — дождаться зелёного CI на новом head и затем выполнить один локальный authenticated E2E на echo_base_009.
