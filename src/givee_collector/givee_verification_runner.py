@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import json
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
@@ -22,6 +23,7 @@ from .captcha_browser import solve_page_captcha
 from .givee_reward import GiveeRewardSubmitter
 from .givee_event_cycle import GiveeEventCycleRunner
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
+from .runtime_account import RuntimeAccount, RuntimeAccountError, load_runtime_account
 from .steam_wishlist_cycle import SteamWishlistCycleResult
 from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
 from .task_parser import GiveeTaskParser
@@ -229,6 +231,7 @@ async def run_verification(
     headless: bool = False,
     timeout_ms: int = 30_000,
     wait_for_login: bool = False,
+    runtime_account: RuntimeAccount | None = None,
 ) -> GiveeVerificationResult:
     """Open one dedicated persistent Chrome profile and run the requested cycle."""
     if bool(start_url) == bool(event_url):
@@ -240,6 +243,7 @@ async def run_verification(
         else validate_event_url(event_url)
     )
 
+    profile_dir = _resolve_runtime_profile(profile_dir, runtime_account)
     profile_dir.mkdir(parents=True, exist_ok=True)
 
     async with async_playwright() as playwright:
@@ -327,6 +331,7 @@ async def run_wishlist_cycle(
     wait_for_login: bool = False,
     verification_trace_path: Path | None = None,
     claim_reward: bool = False,
+    runtime_account: RuntimeAccount | None = None,
 ) -> SteamWishlistCycleResult:
     """Run one real Steam Wishlist -> Givee verification cycle."""
     if wishlist_occurrence < 1:
@@ -337,6 +342,7 @@ async def run_wishlist_cycle(
     if target_event_id is None:
         raise ValueError("event_url must contain a Givee event ID")
 
+    profile_dir = _resolve_runtime_profile(profile_dir, runtime_account)
     profile_dir.mkdir(parents=True, exist_ok=True)
 
     async with async_playwright() as playwright:
@@ -571,6 +577,38 @@ def _cycle_needs_user_action(message: str) -> SteamWishlistCycleResult:
     )
 
 
+def _resolve_runtime_profile(
+    profile_dir: Path,
+    runtime_account: RuntimeAccount | None,
+) -> Path:
+    """Refuse a profile that is not the one validated from the Vault."""
+    resolved_profile = profile_dir.resolve()
+    if runtime_account is None:
+        return resolved_profile
+    if resolved_profile != runtime_account.profile_dir:
+        raise ValueError("runtime account profile does not match --profile-dir")
+    return resolved_profile
+
+
+def _load_runtime_account_from_args(args, parser: argparse.ArgumentParser) -> RuntimeAccount | None:
+    """Load optional Vault identity after an interactive, non-logged unlock."""
+    if bool(args.vault_path) != bool(args.steam_id64):
+        parser.error("--vault-path and --steam-id64 must be provided together.")
+    if not args.vault_path:
+        return None
+
+    master_password = getpass.getpass("Vault master password: ")
+    try:
+        return load_runtime_account(
+            vault_path=Path(args.vault_path),
+            master_password=master_password,
+            steam_id64=args.steam_id64,
+            profile_dir=Path(args.profile_dir),
+        )
+    except (OSError, RuntimeAccountError) as exc:
+        parser.error(f"Vault runtime account could not be loaded: {exc}")
+
+
 def validate_reward_claim_mode(
     *,
     claim_reward: bool,
@@ -600,6 +638,8 @@ def main() -> int:
     parser.add_argument("--wait-for-login", action="store_true")
     parser.add_argument("--timeout-ms", type=int, default=30_000)
     parser.add_argument("--verification-trace-path")
+    parser.add_argument("--vault-path")
+    parser.add_argument("--steam-id64")
     parser.add_argument(
         "--claim-reward",
         action="store_true",
@@ -616,6 +656,8 @@ def main() -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
+    runtime_account = _load_runtime_account_from_args(args, parser)
+
     if args.wishlist_cycle_event_url is not None:
         result = asyncio.run(
             run_wishlist_cycle(
@@ -630,6 +672,7 @@ def main() -> int:
                     else None
                 ),
                 claim_reward=args.claim_reward,
+                runtime_account=runtime_account,
             )
         )
         print(
@@ -646,6 +689,7 @@ def main() -> int:
             headless=args.headless,
             timeout_ms=args.timeout_ms,
             wait_for_login=args.wait_for_login,
+            runtime_account=runtime_account,
         )
     )
 

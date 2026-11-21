@@ -54,6 +54,12 @@ async def solve_page_captcha(
     )
 
     if result.status != "SUCCESS" or not result.token:
+        if result.status == "NOT_CONFIGURED" and result.error_code == "captcha_api_key_missing":
+            return CaptchaPageResult(
+                status="NEEDS_USER_ACTION",
+                challenge_type=challenge["challenge_type"],
+                message="CAPTCHA_API_KEY missing",
+            )
         return CaptchaPageResult(
             status=(
                 "NEEDS_USER_ACTION"

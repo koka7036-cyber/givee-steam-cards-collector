@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from givee_collector.givee_verification_runner import (
+    _cycle_needs_user_action,
     _givee_result_for_task,
     _redact_trace_url,
     _redact_trace_value,
@@ -93,6 +94,27 @@ def test_wishlist_cycle_rejects_zero_occurrence() -> None:
         )
 
 
+def test_wishlist_cycle_rejects_runtime_account_bound_to_other_profile(tmp_path) -> None:
+    """A Vault identity must be checked before the browser context opens."""
+    from givee_collector.runtime_account import RuntimeAccount
+
+    account = RuntimeAccount(
+        steam_id64="76561198656404719",
+        account_name="echo_base_009",
+        object_id="safe-object-id",
+        profile_dir=tmp_path / "profiles" / "echo_base_009",
+    )
+
+    with pytest.raises(ValueError, match="runtime account profile does not match"):
+        asyncio.run(
+            run_wishlist_cycle(
+                event_url="https://givee.club/en/event/1514",
+                profile_dir=tmp_path / "profiles" / "another-account",
+                runtime_account=account,
+            )
+        )
+
+
 def test_reward_claim_requires_wishlist_cycle_mode() -> None:
     with pytest.raises(ValueError, match="--wishlist-cycle-event-url"):
         validate_reward_claim_mode(
@@ -104,6 +126,14 @@ def test_reward_claim_requires_wishlist_cycle_mode() -> None:
         claim_reward=True,
         wishlist_cycle_event_url="https://givee.club/en/event/1514",
     )
+
+
+def test_runtime_precondition_returns_needs_user_action_result() -> None:
+    result = _cycle_needs_user_action("Steam requires authentication")
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.task_id == "runtime"
+    assert result.reason == "Steam requires authentication"
 
 
 class _FakePage:

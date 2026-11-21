@@ -535,3 +535,15 @@ py -3.15 -m pytest -q -m "not integration"
 Durable persistence Stage 16 по-прежнему отсутствует: Vault не заменяет
 историю events/tasks/task results/reward results/errors. Это отдельный
 будущий этап, а не причина подменять результат E2E на `SUCCESS`.
+
+## 21.11.2026 — Vault-to-runner preflight
+
+Перед browser cycle runner может загрузить конкретный encrypted Vault account
+через интерактивный unlock и сравнить имя account record с именем dedicated
+profile directory. Это предотвращает смешивание Vault account и browser state
+ещё до запуска Chrome. Bridge возвращает только SteamID64, account name и
+безопасный object identifier; он не передаёт MaFile/session material в browser.
+
+Если token CAPTCHA нужен и `CAPTCHA_API_KEY` отсутствует, browser helper
+возвращает `NEEDS_USER_ACTION` с сообщением `CAPTCHA_API_KEY missing`. Полный
+authenticated E2E #1514 на `echo_base_009` пока не запускался.

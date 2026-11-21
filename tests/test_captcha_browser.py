@@ -44,6 +44,18 @@ class _FakeProvider:
         )
 
 
+class _UnconfiguredProvider:
+    name = "test"
+
+    def solve(self, request):
+        return CaptchaResult(
+            status="NOT_CONFIGURED",
+            token=None,
+            provider=self.name,
+            error_code="captcha_api_key_missing",
+        )
+
+
 def test_page_captcha_skips_when_no_supported_widget_is_present():
     page = _FakePage({})
     result = asyncio.run(solve_page_captcha(page, _FakeProvider()))
@@ -78,3 +90,19 @@ def test_page_captcha_detects_recaptcha_v2():
     result = asyncio.run(solve_page_captcha(page, _FakeProvider()))
     assert result.status == "SUCCESS"
     assert result.challenge_type == "recaptcha-v2"
+
+
+def test_page_captcha_reports_missing_runtime_key_without_provider_details():
+    page = _FakePage(
+        {
+            ".h-captcha[data-sitekey]": _FakeLocator(
+                count=1,
+                attrs={"data-sitekey": "synthetic-hcaptcha-key"},
+            )
+        }
+    )
+
+    result = asyncio.run(solve_page_captcha(page, _UnconfiguredProvider()))
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.message == "CAPTCHA_API_KEY missing"
