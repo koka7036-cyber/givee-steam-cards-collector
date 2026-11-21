@@ -15,7 +15,8 @@ During work:
 - Preserve research-first development.
 - Keep Promo and Raffle flows distinct.
 - Unknown mandatory tasks must stop automation.
-- Never bypass authentication, challenge, verification, or required manual actions.
+- Never bypass authentication, SMS/phone verification, anti-bot protections, or required manual actions.
+- For an actually presented CAPTCHA, use the project's explicitly approved 2Captcha provider only through the configured adapter and as a challenge-solving step. Never skip the challenge, forge success, fabricate a token, or circumvent anti-bot controls. If the provider is unavailable or the challenge is unsupported, stop safely and request user action.
 - Preserve account isolation and secret boundaries.
 - Use deterministic mocks/tests for external services.
 - Do not scale real-account automation prematurely.
