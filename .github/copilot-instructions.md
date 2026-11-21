@@ -49,7 +49,8 @@ Current observed Givee routes such as `/ru/event/check`, `/ru/event/submit/event
 - A click is not proof of successful completion.
 - Prefer Givee's normal UI/browser flow when the backend contract is unknown.
 - If authentication or mandatory manual confirmation is required, return/propagate `NEEDS_USER_ACTION`.
-- Never bypass CAPTCHA, anti-bot protection, SMS/phone verification, or other access controls.
+- Do not bypass anti-bot protection, authentication, SMS/phone verification, or other access controls.
+- CAPTCHA handling is permitted through the project's explicitly approved 2Captcha provider when configured and when the normal service flow presents a supported challenge. This means solving the presented challenge, not skipping it, forging success, fabricating a token, or circumventing anti-bot controls. If the provider is unavailable or the challenge is unsupported, stop safely and return/propagate `NEEDS_USER_ACTION`.
 - Never fake task completion.
 - Never claim reward success without external confirmation.
 - Do not automate reward claiming until the exact safe flow is proven separately from verification.
