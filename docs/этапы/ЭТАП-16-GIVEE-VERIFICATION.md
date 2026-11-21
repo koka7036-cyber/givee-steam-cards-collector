@@ -547,3 +547,5 @@ profile directory. Это предотвращает смешивание Vault 
 Если token CAPTCHA нужен и `CAPTCHA_API_KEY` отсутствует, browser helper
 возвращает `NEEDS_USER_ACTION` с сообщением `CAPTCHA_API_KEY missing`. Полный
 authenticated E2E #1514 на `echo_base_009` пока не запускался.
+
+Code path подтверждён двумя GitHub Actions `smoke` check для commit `c1a257a`.
