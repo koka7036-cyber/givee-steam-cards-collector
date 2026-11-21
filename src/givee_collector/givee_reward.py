@@ -85,6 +85,16 @@ class GiveeRewardSubmitter:
                 ),
             )
 
+        actions_field = self._page.locator(self.ACTIONS_SELECTOR)
+        if await actions_field.count() == 0:
+            return GiveeRewardResult(
+                status="NEEDS_USER_ACTION",
+                event_id=event_id,
+                message="Givee reward actions field was not found.",
+            )
+
+        await actions_field.fill(json.dumps(action_results, ensure_ascii=False))
+
         submit_button = self._page.locator(self.SUBMIT_SELECTOR)
         if await submit_button.count() == 0:
             return GiveeRewardResult(
