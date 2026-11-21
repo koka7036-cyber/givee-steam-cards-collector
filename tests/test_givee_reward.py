@@ -28,6 +28,9 @@ class _FakeLocator:
     async def fill(self, value: str) -> None:
         self.value = value
 
+    async def evaluate(self, expression: str, value: str) -> None:
+        self.value = value
+
 
 class _FakePage:
     url = "https://givee.club/en/event/1508"
