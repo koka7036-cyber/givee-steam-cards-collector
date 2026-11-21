@@ -468,3 +468,15 @@ CI для актуального head пока не подтверждён; auth
 Это остаётся browser-first реализацией: форма отправляется штатной кнопкой, CAPTCHA проходит через существующий TwoCaptchaProvider, guessed backend endpoint не добавляется.
 
 Следующий контроль — дождаться зелёного CI на новом head и затем выполнить один локальный authenticated E2E на echo_base_009.
+ 
+
+## 21.11.2026 — correction: hidden reward field
+
+Первоначальный точечный reward payload fix использовал locator.fill() для hidden input[name='actions']. При ревизии это признано ненадёжным для скрытого input.
+
+Исправлено:
+- JSON action_results теперь записывается в hidden field через DOM evaluation;
+- regression test моделирует этот путь;
+- штатная кнопка #submitEventActions и существующий CAPTCHA flow не меняются.
+
+Следующий контроль — зелёный CI и затем один локальный authenticated E2E.
