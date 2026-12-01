@@ -30,6 +30,9 @@ CycleStage = Literal["precondition", "eligibility", "tasks", "reward", "complete
 _CYCLE_STAGES = frozenset(
     {"precondition", "eligibility", "tasks", "reward", "complete"}
 )
+# Stages whose first external action is preceded by an intent row.
+ActionStage = Literal["tasks", "reward"]
+_ACTION_STAGES = frozenset({"tasks", "reward"})
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS verification_attempts (
@@ -214,6 +217,33 @@ class VerificationHistory:
                 ),
             )
         return attempt
+
+    def record_cycle_intent(
+        self,
+        *,
+        account_key: str,
+        event_id: str,
+        stage: ActionStage,
+        recorded_at: datetime | None = None,
+    ) -> EventCycleAttempt:
+        """Append the intent row of ``stage`` before its first external action.
+
+        A normal run follows it with the outcome row. If it stays the last row,
+        the process stopped while actions may have run, so its status is
+        ``NEEDS_USER_ACTION``: the Givee and Steam state must be checked before
+        a rerun. Like any row past ``precondition``, it keeps the event out of
+        automatic selection.
+        """
+        if stage not in _ACTION_STAGES:
+            raise ValueError(f"unsupported action stage: {stage!r}")
+        return self.record_cycle(
+            account_key=account_key,
+            event_id=event_id,
+            status="NEEDS_USER_ACTION",
+            stage=stage,
+            reason=f"intent:{stage}_started",
+            recorded_at=recorded_at,
+        )
 
     def cycle_attempts_for_event(
         self,

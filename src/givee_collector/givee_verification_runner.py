@@ -16,6 +16,7 @@ import json
 import re
 import sqlite3
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
@@ -40,7 +41,12 @@ from .steam_wishlist_handler import (
     is_steam_store_logged_out,
 )
 from .task_parser import GiveeTask, GiveeTaskParser
-from .verification_history import CycleStage, VerificationHistory, history_account_key
+from .verification_history import (
+    ActionStage,
+    CycleStage,
+    VerificationHistory,
+    history_account_key,
+)
 from .wishlist_event_selection import (
     UnprocessedEventSource,
     select_wishlist_cycle_event,
@@ -397,10 +403,22 @@ async def run_verification(
 
 @dataclass
 class _CycleProgress:
-    """Furthest stage one cycle reached; holds machine codes only."""
+    """Furthest stage one cycle reached; holds machine codes only.
+
+    An action stage is entered through ``enter_action_stage``: the intent is
+    persisted first (architecture §8, step 1), so a process that dies during
+    the actions still leaves a history row.
+    """
 
     stage: CycleStage = "precondition"
     reason: str = ""
+    record_intent: Callable[[ActionStage], object] | None = None
+
+    def enter_action_stage(self, stage: ActionStage) -> None:
+        """Persist the intent, then advance; a storage error propagates."""
+        if self.record_intent is not None:
+            self.record_intent(stage)
+        self.stage = stage
 
 
 async def run_wishlist_cycle(
@@ -420,9 +438,10 @@ async def run_wishlist_cycle(
 
     With ``history_db`` every Givee verification result of the cycle is
     appended to ``verification_attempts`` and the cycle outcome, with the
-    furthest stage it reached, to ``event_cycle_attempts``. After argument
-    validation an unexpected error ends the cycle with a status instead of
-    escaping, so the outcome is still recorded.
+    furthest stage it reached, to ``event_cycle_attempts``. An intent row is
+    appended before the first task action and before the reward step. After
+    argument validation an unexpected error ends the cycle with a status
+    instead of escaping, so the outcome is still recorded.
     """
     if wishlist_occurrence < 1:
         raise ValueError("wishlist_occurrence must be >= 1")
@@ -440,6 +459,12 @@ async def run_wishlist_cycle(
         runtime_account=runtime_account,
     )
     progress = _CycleProgress()
+    if history is not None:
+        progress.record_intent = lambda stage: history.record_cycle_intent(
+            account_key=account_key,
+            event_id=target_event_id,
+            stage=stage,
+        )
 
     try:
         result = await _run_wishlist_cycle_in_browser(
@@ -639,13 +664,13 @@ async def _run_wishlist_cycle_in_browser(
                     givee_page, verification_trace_path
                 )
 
-            progress.stage = "tasks"
             event_cycle_result = await GiveeEventCycleRunner(
                 captcha_provider=TwoCaptchaProvider(),
             ).run(
                 tasks=tasks,
                 givee_page=givee_page,
                 steam_page=steam_page,
+                before_first_action=lambda: progress.enter_action_stage("tasks"),
             )
             progress.stage, progress.reason = _event_cycle_outcome(event_cycle_result)
             for target_task_id, target_app_id in event_cycle_result.wishlist_targets:
@@ -702,7 +727,7 @@ async def _run_wishlist_cycle_in_browser(
             if not claim_reward or cycle_result.status != "SUCCESS":
                 return cycle_result
 
-            progress.stage = "reward"
+            progress.enter_action_stage("reward")
             verifier = GiveeBrowserVerifier(
                 givee_page,
                 timeout_ms=timeout_ms,

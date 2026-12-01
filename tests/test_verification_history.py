@@ -154,6 +154,35 @@ def test_only_cycles_stopped_before_the_event_stay_selectable(tmp_path: Path) ->
     assert history.processed_event_ids(account_key="vault:c") == frozenset()
 
 
+def test_intent_row_precedes_the_outcome_and_marks_the_event_processed(
+    tmp_path: Path,
+) -> None:
+    history = VerificationHistory(tmp_path / "history.sqlite3")
+
+    history.record_cycle_intent(account_key="vault:a", event_id="1515", stage="tasks")
+    assert history.processed_event_ids(account_key="vault:a") == {"1515"}
+    history.record_cycle(
+        account_key="vault:a",
+        event_id="1515",
+        status="SUCCESS",
+        stage="complete",
+        reason="all_supported_required_tasks_completed",
+    )
+    for stage in ("precondition", "eligibility", "complete"):
+        with pytest.raises(ValueError):
+            history.record_cycle_intent(
+                account_key="vault:a",
+                event_id="1515",
+                stage=stage,  # type: ignore[arg-type]
+            )
+
+    cycles = history.cycle_attempts_for_event(account_key="vault:a", event_id="1515")
+    assert [(item.status, item.stage, item.reason) for item in cycles] == [
+        ("NEEDS_USER_ACTION", "tasks", "intent:tasks_started"),
+        ("SUCCESS", "complete", "all_supported_required_tasks_completed"),
+    ]
+
+
 def test_cycle_history_rejects_unknown_status_or_stage(tmp_path: Path) -> None:
     history = VerificationHistory(tmp_path / "history.sqlite3")
 

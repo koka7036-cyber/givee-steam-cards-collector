@@ -733,3 +733,81 @@ def test_unexpected_error_ends_the_cycle_by_the_stage_it_reached(
     assert (result.status, result.steam_result.reason) == (expected[0], expected[2])
     assert stored == [expected]
     assert "SECRET" not in result.reason
+
+
+def _stored_cycles(tmp_path: Path) -> list[tuple[str, str, str]]:
+    stored = VerificationHistory(tmp_path / "history.sqlite3").cycle_attempts_for_event(
+        account_key=history_account_key(
+            profile_dir=tmp_path / "profile", runtime_account=None
+        ),
+        event_id="1515",
+    )
+    return [(item.status, item.stage, item.reason) for item in stored]
+
+
+def test_intent_row_survives_a_process_stopped_after_an_action(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Regression (architecture 8, step 1): a run stopped between an action and
+    # its outcome row left no history, so auto selection could pick it again.
+    async def stopped_after_first_action(**kwargs) -> SteamWishlistCycleResult:
+        kwargs["progress"].enter_action_stage("tasks")
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        _run_cycle_with_browser_part(tmp_path, monkeypatch, stopped_after_first_action)
+
+    assert _stored_cycles(tmp_path) == [
+        ("NEEDS_USER_ACTION", "tasks", "intent:tasks_started")
+    ]
+    assert VerificationHistory(tmp_path / "history.sqlite3").processed_event_ids(
+        account_key=history_account_key(
+            profile_dir=tmp_path / "profile", runtime_account=None
+        )
+    ) == {"1515"}
+
+
+def test_completed_run_appends_its_outcome_after_the_intent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def acted_then_verified(**kwargs) -> SteamWishlistCycleResult:
+        kwargs["progress"].enter_action_stage("tasks")
+        return await _all_tasks_verified(**kwargs)
+
+    result, stored = _run_cycle_with_browser_part(
+        tmp_path, monkeypatch, acted_then_verified
+    )
+
+    assert result.status == "SUCCESS"
+    assert stored == [
+        ("NEEDS_USER_ACTION", "tasks", "intent:tasks_started"),
+        ("SUCCESS", "complete", "all_supported_required_tasks_completed"),
+    ]
+
+
+def test_no_action_is_taken_when_the_intent_cannot_be_saved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    actions: list[str] = []
+
+    async def act(**kwargs) -> SteamWishlistCycleResult:
+        kwargs["progress"].enter_action_stage("tasks")
+        actions.append("wishlist_click")
+        return await _all_tasks_verified(**kwargs)
+
+    def history_locked(self, **kwargs) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(VerificationHistory, "record_cycle_intent", history_locked)
+
+    result, stored = _run_cycle_with_browser_part(tmp_path, monkeypatch, act)
+
+    assert actions == []
+    assert (result.status, result.steam_result.reason) == (
+        "FAILED",
+        "unexpected_error:OperationalError",
+    )
+    assert stored == [("FAILED", "precondition", "unexpected_error:OperationalError")]

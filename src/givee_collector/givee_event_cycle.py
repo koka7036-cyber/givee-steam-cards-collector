@@ -12,6 +12,7 @@ several different games, none of them the reward.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -88,12 +89,16 @@ class GiveeEventCycleRunner:
         tasks: tuple[GiveeTask, ...],
         givee_page: Page,
         steam_page: Page | None,
+        before_first_action: Callable[[], None] | None = None,
     ) -> GiveeTaskCycleResult:
         """Execute all required tasks, preserving each task instance.
 
         Every task is checked before the first action, so an event that the
         cycle cannot complete is left untouched instead of partially done.
         That includes reading each Wishlist task's Steam target from its row.
+        ``before_first_action`` runs once, after those checks and before the
+        first Steam or Givee action; an exception from it stops the cycle
+        before any action.
         """
         wishlist_tasks = [task for task in tasks if task.type == "STEAM_WISHLIST"]
         blocker = cycle_task_blocker(tasks, self._registry)
@@ -120,6 +125,8 @@ class GiveeEventCycleRunner:
         wishlist_targets = tuple(
             (task_id, context.app_id) for task_id, context in steam_contexts.items()
         )
+        if before_first_action is not None:
+            before_first_action()
 
         task_results: list[TaskExecutionResult] = []
         givee_results: list[GiveeVerificationResult] = []

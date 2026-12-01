@@ -35,8 +35,10 @@ class FakeVerifier:
         self.results = results
         self.targets = dict(targets or {})
         self.calls: list[str] = []
+        self.target_calls: list[str] = []
 
     async def steam_app_target(self, task, tasks):
+        self.target_calls.append(task.task_id)
         return self.targets.get(
             task.task_id, SteamAppTarget(app_id=None, reason="target_not_found")
         )
@@ -46,7 +48,15 @@ class FakeVerifier:
         return self.results[len(self.calls) - 1]
 
 
-def _run_cycle(tasks, wishlist, verifier, *, steam_page=None, created=None):
+def _run_cycle(
+    tasks,
+    wishlist,
+    verifier,
+    *,
+    steam_page=None,
+    created=None,
+    before_first_action=None,
+):
     def verifier_factory(page, *, captcha_provider=None):
         if created is not None:
             created.append(page)
@@ -60,6 +70,7 @@ def _run_cycle(tasks, wishlist, verifier, *, steam_page=None, created=None):
             tasks=tasks,
             givee_page=SimpleNamespace(),
             steam_page=steam_page,
+            before_first_action=before_first_action,
         )
     )
 
@@ -147,10 +158,19 @@ def test_unresolved_wishlist_target_stops_before_any_action(
         },
     )
 
-    result = _run_cycle(tasks, wishlist, verifier, steam_page=SimpleNamespace())
+    intents: list[str] = []
+
+    result = _run_cycle(
+        tasks,
+        wishlist,
+        verifier,
+        steam_page=SimpleNamespace(),
+        before_first_action=lambda: intents.append("intent"),
+    )
 
     assert result.status == "NEEDS_USER_ACTION"
     assert result.reason == f"wishlist_target_unresolved:1508:3:{unresolved_reason}"
+    assert intents == []
     assert result.task_results == ()
     assert result.givee_results == ()
     assert result.wishlist_targets == ()
@@ -190,6 +210,7 @@ def test_cycle_that_cannot_complete_takes_no_action(
     wishlist = FakeWishlistHandler()
     verifier = FakeVerifier([GiveeVerificationResult("SUCCESS", 1, "ok")] * 2)
     created_verifiers: list[object] = []
+    intents: list[str] = []
 
     result = _run_cycle(
         tasks,
@@ -197,6 +218,7 @@ def test_cycle_that_cannot_complete_takes_no_action(
         verifier,
         steam_page=SimpleNamespace() if with_steam_page else None,
         created=created_verifiers,
+        before_first_action=lambda: intents.append("intent"),
     )
 
     assert result.status == "NEEDS_USER_ACTION"
@@ -206,3 +228,54 @@ def test_cycle_that_cannot_complete_takes_no_action(
     assert wishlist.calls == []
     assert verifier.calls == []
     assert created_verifiers == []
+    assert intents == []
+
+
+def _email_and_wishlist_cycle() -> tuple[tuple, FakeWishlistHandler, FakeVerifier]:
+    tasks = GiveeTaskParser().parse(
+        ("Confirm account email", "Wishlist this game on Steam store"),
+        event_id="1514",
+    )
+    verifier = FakeVerifier(
+        [GiveeVerificationResult("SUCCESS", 1, "ok")] * 2,
+        targets={"1514:2": SteamAppTarget(app_id=1948450, reason="resolved")},
+    )
+    return tasks, FakeWishlistHandler(), verifier
+
+
+def test_intent_hook_runs_once_after_all_checks_and_before_any_action() -> None:
+    tasks, wishlist, verifier = _email_and_wishlist_cycle()
+    seen_at_intent: list[tuple[list, list, list]] = []
+
+    result = _run_cycle(
+        tasks,
+        wishlist,
+        verifier,
+        steam_page=SimpleNamespace(),
+        before_first_action=lambda: seen_at_intent.append(
+            (list(verifier.target_calls), list(wishlist.calls), list(verifier.calls))
+        ),
+    )
+
+    assert result.status == "SUCCESS"
+    assert seen_at_intent == [(["1514:2"], [], [])]
+    assert verifier.calls == ["1514:1", "1514:2"]
+
+
+def test_failing_intent_hook_stops_the_cycle_before_any_action() -> None:
+    tasks, wishlist, verifier = _email_and_wishlist_cycle()
+
+    def intent_not_saved() -> None:
+        raise OSError("history storage unavailable")
+
+    with pytest.raises(OSError):
+        _run_cycle(
+            tasks,
+            wishlist,
+            verifier,
+            steam_page=SimpleNamespace(),
+            before_first_action=intent_not_saved,
+        )
+
+    assert wishlist.calls == []
+    assert verifier.calls == []
