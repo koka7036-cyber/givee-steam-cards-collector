@@ -1,17 +1,22 @@
 import asyncio
 import inspect
+import sys
 from pathlib import Path
 
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
+from givee_collector.givee_verification import GiveeVerificationResult
 from givee_collector.givee_verification_runner import (
     _cycle_needs_user_action,
     _givee_result_for_task,
+    _is_givee_check_request,
     _redact_trace_url,
     _redact_trace_value,
     _require_steam_store_sign_in,
     event_id_from_url,
+    main,
+    record_givee_history,
     run_verification,
     run_wishlist_cycle,
     validate_reward_claim_mode,
@@ -20,6 +25,8 @@ from givee_collector.givee_verification_runner import (
     wait_for_steam_auth,
     wait_for_steam_store_login,
 )
+from givee_collector.task_parser import GiveeTaskParser
+from givee_collector.verification_history import VerificationHistory
 
 
 @pytest.mark.parametrize(
@@ -344,3 +351,90 @@ def test_givee_result_is_mapped_by_task_instance_order() -> None:
     result = _givee_result_for_task(tasks[2], tasks, results)
 
     assert result is results[2]
+
+
+@pytest.mark.parametrize(
+    ("method", "url", "expected"),
+    [
+        ("POST", "https://givee.club/ru/event/check", True),
+        ("GET", "https://givee.club/en/event/check?task=3", True),
+        ("POST", "https://givee.club/action/check/42", True),
+        ("GET", "https://givee.club/action/check/42", False),
+        ("GET", "https://givee.club/en/event/1515", False),
+        ("GET", "https://givee.club/assets/js/pages/checker.js", False),
+        ("POST", "https://givee.club/ru/event/submit/event_action", False),
+    ],
+)
+def test_trace_captures_observed_event_check_route(
+    method: str,
+    url: str,
+    expected: bool,
+) -> None:
+    assert _is_givee_check_request(method, url) is expected
+
+
+def test_givee_history_records_results_against_task_instances(tmp_path: Path) -> None:
+    tasks = GiveeTaskParser().parse(
+        (
+            "Confirm account email",
+            "Have 1+ profile level on Steam",
+            "Wishlist this game on Steam store",
+        ),
+        event_id="1515",
+    )
+    history = VerificationHistory(tmp_path / "history.sqlite3")
+
+    record_givee_history(
+        history,
+        account_key="profile:test",
+        event_id="1515",
+        tasks=tasks,
+        givee_results=(
+            GiveeVerificationResult("SUCCESS", 1, "email ok", "already_verified"),
+            GiveeVerificationResult(
+                "FAILED", 0, "level not verified", "not_verified_after_check"
+            ),
+        ),
+    )
+
+    def statuses(task_id: str) -> list[str]:
+        return [
+            attempt.status
+            for attempt in history.attempts_for_task(
+                account_key="profile:test",
+                event_id="1515",
+                task_id=task_id,
+            )
+        ]
+
+    assert statuses("1515:1") == ["SUCCESS"]
+    assert statuses("1515:2") == ["FAILED"]
+    assert statuses("1515:3") == []
+
+
+def test_history_db_requires_wishlist_cycle_mode(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    history_db = tmp_path / "history.sqlite3"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "givee-verify",
+            "--event-url",
+            "https://givee.club/en/event/1515",
+            "--profile-dir",
+            str(tmp_path / "profile"),
+            "--history-db",
+            str(history_db),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert exc_info.value.code == 2
+    assert "--history-db requires --wishlist-cycle-event-url" in capsys.readouterr().err
+    assert not history_db.exists()
