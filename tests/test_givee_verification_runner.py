@@ -3,12 +3,14 @@ import inspect
 from pathlib import Path
 
 import pytest
+from playwright.async_api import Error as PlaywrightError
 
 from givee_collector.givee_verification_runner import (
     _cycle_needs_user_action,
     _givee_result_for_task,
     _redact_trace_url,
     _redact_trace_value,
+    _require_steam_store_sign_in,
     event_id_from_url,
     run_verification,
     run_wishlist_cycle,
@@ -16,6 +18,7 @@ from givee_collector.givee_verification_runner import (
     validate_event_url,
     wait_for_manual_auth,
     wait_for_steam_auth,
+    wait_for_steam_store_login,
 )
 
 
@@ -155,6 +158,135 @@ def test_steam_auth_wait_accepts_login_exit() -> None:
         return result
 
     assert asyncio.run(run()) is True
+
+
+STEAM_APP_URL = "https://store.steampowered.com/app/5080410/"
+STEAM_SIGN_IN_PROMPT = '#queueActionsCtn a[href*="/login"]'
+
+
+class _FakeStoreLocator:
+    def __init__(self, page: "_FakeStorePage", selector: str) -> None:
+        self._page = page
+        self._selector = selector
+
+    async def count(self) -> int:
+        if self._page.navigation_errors > 0:
+            self._page.navigation_errors -= 1
+            raise PlaywrightError("Execution context was destroyed")
+        return 1 if self._selector in self._page.elements else 0
+
+
+class _FakeStorePage:
+    def __init__(
+        self,
+        url: str,
+        elements: set[str],
+        *,
+        navigation_errors: int = 0,
+    ) -> None:
+        self.url = url
+        self.elements = set(elements)
+        self.navigation_errors = navigation_errors
+
+    def locator(self, selector: str) -> _FakeStoreLocator:
+        return _FakeStoreLocator(self, selector)
+
+
+def test_steam_store_login_wait_accepts_signed_in_store_page() -> None:
+    # Regression for event #1515: an anonymous app page never visits /login.
+    page = _FakeStorePage(STEAM_APP_URL, {STEAM_SIGN_IN_PROMPT})
+
+    async def user_signs_in() -> None:
+        await asyncio.sleep(0.002)
+        page.url = "https://store.steampowered.com/login/?redir=app%2F5080410"
+        page.elements = set()
+        await asyncio.sleep(0.002)
+        page.url = STEAM_APP_URL
+        page.elements = {"#account_pulldown"}
+
+    async def run() -> bool:
+        sign_in = asyncio.create_task(user_signs_in())
+        result = await wait_for_steam_store_login(page, timeout_ms=1_000, poll_ms=1)
+        await sign_in
+        return result
+
+    assert asyncio.run(run()) is True
+
+
+def test_steam_store_login_wait_times_out_on_anonymous_store_page() -> None:
+    page = _FakeStorePage(STEAM_APP_URL, {STEAM_SIGN_IN_PROMPT})
+
+    assert asyncio.run(
+        wait_for_steam_store_login(page, timeout_ms=20, poll_ms=1)
+    ) is False
+
+
+def test_steam_store_login_wait_survives_navigation_between_login_steps() -> None:
+    page = _FakeStorePage(
+        STEAM_APP_URL,
+        {"#account_pulldown"},
+        navigation_errors=3,
+    )
+
+    assert asyncio.run(
+        wait_for_steam_store_login(page, timeout_ms=1_000, poll_ms=1)
+    ) is True
+
+
+@pytest.mark.parametrize(
+    ("wait_for_login", "headless"),
+    [(False, False), (True, True)],
+)
+def test_anonymous_steam_store_stops_without_interactive_wait(
+    wait_for_login: bool,
+    headless: bool,
+) -> None:
+    page = _FakeStorePage(STEAM_APP_URL, {STEAM_SIGN_IN_PROMPT})
+
+    result = asyncio.run(
+        _require_steam_store_sign_in(
+            page,
+            wait_for_login=wait_for_login,
+            headless=headless,
+            timeout_ms=1_000,
+        )
+    )
+
+    assert result is not None
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason.startswith("Steam Store is not signed in")
+
+
+def test_anonymous_steam_store_reports_unfinished_sign_in() -> None:
+    page = _FakeStorePage(STEAM_APP_URL, {STEAM_SIGN_IN_PROMPT})
+
+    result = asyncio.run(
+        _require_steam_store_sign_in(
+            page,
+            wait_for_login=True,
+            headless=False,
+            timeout_ms=0,
+        )
+    )
+
+    assert result is not None
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "Steam Store sign-in did not complete within 0 ms."
+
+
+def test_signed_in_steam_store_continues_without_waiting() -> None:
+    page = _FakeStorePage(STEAM_APP_URL, {"#account_pulldown"})
+
+    result = asyncio.run(
+        _require_steam_store_sign_in(
+            page,
+            wait_for_login=False,
+            headless=True,
+            timeout_ms=0,
+        )
+    )
+
+    assert result is None
 
 
 def test_trace_redacts_sensitive_form_fields() -> None:

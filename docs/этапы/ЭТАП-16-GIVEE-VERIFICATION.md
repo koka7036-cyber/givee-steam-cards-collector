@@ -549,3 +549,37 @@ profile directory. Это предотвращает смешивание Vault 
 authenticated E2E #1514 на `echo_base_009` пока не запускался.
 
 Code path подтверждён двумя GitHub Actions `smoke` check для commit `c1a257a`.
+
+## 01.12.2026 — Steam stage: вход в Steam Store, состояния страницы, асинхронный результат
+
+Блокер event #1515 `steam_stage:wishlist_control_not_available` разобран по
+публичным доказательствам (`docs/исследования/STEAM-WISHLIST-DOM-2026-12-01.md`).
+Живой запуск не воспроизводился.
+
+Изменения Steam stage:
+
+- перед Wishlist cycle runner проверяет вход в Steam Store по маркерам
+  страницы, а не только по URL `/login`. С `--wait-for-login` он ждёт входа
+  пользователя в открытой вкладке не дольше `--timeout-ms`; без этого флага или
+  в headless возвращает `NEEDS_USER_ACTION`;
+- handler возвращает отдельные reason: `steam_login_required`,
+  `steam_age_check_required`, `steam_store_page_unavailable`,
+  `steam_game_already_owned`. Общий `wishlist_control_not_available` остаётся
+  только для неизвестного состояния;
+- после клика handler до 10 секунд ждёт `#add_to_wishlist_area_success` или
+  `#add_to_wishlist_area_fail`, опрашивая страницу раз в 250 мс. Клик
+  выполняется один раз;
+- при `steam_stage:*` runner печатает `Steam store diagnostic: …`: host/path и
+  состояния маркеров.
+
+Givee stage не менялся. Перед первым реальным прохождением Givee stage нужно
+проверить:
+
+1. где в строке Givee находится `.label-success` и означает ли он
+   подтверждение задачи — 17.11 он был виден уже на анонимной странице;
+2. остаётся ли кнопка в ячейке во время проверки и где появляется
+   `.event-action-checking` — GiveawayCompanion ждёт по всему документу;
+3. какой network exchange выполняет текущий Givee при проверке — trace пишет
+   только исторический `/action/check/`.
+
+`STEAM_WISHLIST` остаётся `PARTIALLY_SUPPORTED`.
