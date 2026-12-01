@@ -8,9 +8,12 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Error as PlaywrightError
 
+from givee_collector import givee_verification_runner as runner
+from givee_collector.givee_event_cycle import GiveeTaskCycleResult
 from givee_collector.givee_verification import GiveeVerificationResult
 from givee_collector.givee_verification_runner import (
     _cycle_needs_user_action,
+    _event_cycle_outcome,
     _givee_result_for_task,
     _is_givee_check_request,
     _redact_trace_url,
@@ -28,8 +31,10 @@ from givee_collector.givee_verification_runner import (
     wait_for_steam_auth,
     wait_for_steam_store_login,
 )
+from givee_collector.steam_wishlist_cycle import SteamWishlistCycleResult
+from givee_collector.steam_wishlist_handler import TaskExecutionResult
 from givee_collector.task_parser import GiveeTaskParser
-from givee_collector.verification_history import VerificationHistory
+from givee_collector.verification_history import VerificationHistory, history_account_key
 
 
 @pytest.mark.parametrize(
@@ -577,3 +582,142 @@ def test_history_db_requires_wishlist_cycle_mode(
     assert exc_info.value.code == 2
     assert "--history-db requires --wishlist-cycle-event-url" in capsys.readouterr().err
     assert not history_db.exists()
+
+
+def _givee(status: str, reason: str) -> GiveeVerificationResult:
+    return GiveeVerificationResult(status, int(status == "SUCCESS"), "Givee row text", reason)
+
+
+@pytest.mark.parametrize(
+    ("cycle_result", "expected"),
+    [
+        (
+            GiveeTaskCycleResult(
+                "NEEDS_USER_ACTION", (), (), "required_task_not_supported:1515:2:STEAM_GROUP"
+            ),
+            ("eligibility", "required_task_not_supported:1515:2:STEAM_GROUP"),
+        ),
+        (
+            GiveeTaskCycleResult(
+                "NEEDS_USER_ACTION",
+                (TaskExecutionResult("1515:3", "NEEDS_USER_ACTION", "wishlist_control_not_available"),),
+                (_givee("SUCCESS", "already_verified"),),
+                "steam_stage:wishlist_control_not_available",
+            ),
+            ("tasks", "steam:wishlist_control_not_available"),
+        ),
+        (
+            GiveeTaskCycleResult(
+                "FAILED",
+                (TaskExecutionResult("1515:3", "SUCCESS", "added_to_wishlist"),),
+                (_givee("SUCCESS", "already_verified"), _givee("FAILED", "not_verified_after_check")),
+                "givee_stage:Givee row text",
+            ),
+            ("tasks", "givee:not_verified_after_check"),
+        ),
+        (
+            GiveeTaskCycleResult(
+                "SUCCESS",
+                (TaskExecutionResult("1515:3", "SUCCESS", "added_to_wishlist"),),
+                (_givee("SUCCESS", "already_verified"), _givee("SUCCESS", "verified_after_check")),
+                "all_supported_required_tasks_completed",
+            ),
+            ("complete", "all_supported_required_tasks_completed"),
+        ),
+    ],
+)
+def test_event_cycle_outcome_maps_to_history_stage_and_machine_code(
+    cycle_result: GiveeTaskCycleResult,
+    expected: tuple[str, str],
+) -> None:
+    assert _event_cycle_outcome(cycle_result) == expected
+
+
+def _run_cycle_with_browser_part(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser_part,
+):
+    monkeypatch.setattr(runner, "_run_wishlist_cycle_in_browser", browser_part)
+    profile_dir = tmp_path / "profile"
+    history_db = tmp_path / "history.sqlite3"
+    result = asyncio.run(
+        run_wishlist_cycle(
+            event_url="https://givee.club/en/event/1515",
+            profile_dir=profile_dir,
+            history_db=history_db,
+        )
+    )
+    stored = VerificationHistory(history_db).cycle_attempts_for_event(
+        account_key=history_account_key(profile_dir=profile_dir, runtime_account=None),
+        event_id="1515",
+    )
+    return result, [(item.status, item.stage, item.reason) for item in stored]
+
+
+async def _stopped_by_steam_store_sign_in(**kwargs) -> SteamWishlistCycleResult:
+    return _cycle_needs_user_action("Steam Store is not signed in.", "steam_store_login_required")
+
+
+async def _all_tasks_verified(**kwargs) -> SteamWishlistCycleResult:
+    kwargs["progress"].stage = "complete"
+    kwargs["progress"].reason = "all_supported_required_tasks_completed"
+    return SteamWishlistCycleResult(
+        task_id="1515:3",
+        status="SUCCESS",
+        steam_result=TaskExecutionResult("1515:3", "SUCCESS", "added_to_wishlist"),
+        givee_result=_givee("SUCCESS", "verified_after_check"),
+        reason="all_supported_required_tasks_completed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("browser_part", "expected"),
+    [
+        (
+            _stopped_by_steam_store_sign_in,
+            ("NEEDS_USER_ACTION", "precondition", "steam_store_login_required"),
+        ),
+        (
+            _all_tasks_verified,
+            ("SUCCESS", "complete", "all_supported_required_tasks_completed"),
+        ),
+    ],
+)
+def test_cycle_outcome_is_recorded_with_its_stage(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser_part,
+    expected: tuple[str, str, str],
+) -> None:
+    result, stored = _run_cycle_with_browser_part(tmp_path, monkeypatch, browser_part)
+
+    assert result.status == expected[0]
+    assert stored == [expected]
+
+
+@pytest.mark.parametrize(
+    ("reached_stage", "expected"),
+    [
+        ("precondition", ("FAILED", "precondition", "unexpected_error:Error")),
+        (
+            "tasks",
+            ("NEEDS_USER_ACTION", "tasks", "unexpected_error_after_action:Error"),
+        ),
+    ],
+)
+def test_unexpected_error_ends_the_cycle_by_the_stage_it_reached(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    reached_stage: str,
+    expected: tuple[str, str, str],
+) -> None:
+    async def fail(**kwargs) -> SteamWishlistCycleResult:
+        kwargs["progress"].stage = reached_stage
+        raise PlaywrightError("Target closed at https://givee.club/en/event/1515?token=SECRET")
+
+    result, stored = _run_cycle_with_browser_part(tmp_path, monkeypatch, fail)
+
+    assert (result.status, result.steam_result.reason) == (expected[0], expected[2])
+    assert stored == [expected]
+    assert "SECRET" not in result.reason
