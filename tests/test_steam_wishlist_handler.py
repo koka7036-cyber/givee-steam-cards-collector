@@ -1,18 +1,31 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
+
+import pytest
 
 from givee_collector.steam_wishlist_handler import (
     SteamWishlistHandler,
     SteamWishlistTaskContext,
+    TaskExecutionResult,
+    describe_steam_store_page,
 )
 from givee_collector.task_parser import GiveeTask
 
 
+STORE_URL = "https://store.steampowered.com/app/5080410/"
+ADD_AREA = "#add_to_wishlist_area"
+ADD_LINK = 'a[href*="AddToWishlist"]'
+SUCCESS_AREA = "#add_to_wishlist_area_success"
+FAIL_AREA = "#add_to_wishlist_area_fail"
+WISHLIST_SIGN_IN_PROMPT = '#queueActionsCtn a[href*="/login"]'
+HEADER_SIGN_IN = '#global_action_menu a.global_action_link[href*="/login"]'
+
+
 def wishlist_task() -> GiveeTask:
     return GiveeTask(
-        task_id="1508:5",
+        task_id="1515:3",
         type="STEAM_WISHLIST",
         target="steam_game",
         parameters=(),
@@ -22,150 +35,211 @@ def wishlist_task() -> GiveeTask:
     )
 
 
-def locator(
-    *, count: int, visible: bool = False, child_count: int = 0,
-    visible_sequence: list[bool] | None = None,
-) -> MagicMock:
-    value = MagicMock()
-    value.count = AsyncMock(return_value=count)
-    if visible_sequence is None:
-        value.is_visible = AsyncMock(return_value=visible)
-    else:
-        value.is_visible = AsyncMock(side_effect=visible_sequence)
-    value.click = AsyncMock()
-    child = MagicMock()
-    child.count = AsyncMock(return_value=child_count)
-    child.click = AsyncMock()
-    value.locator.return_value = child
-    return value
+class FakeLocator:
+    def __init__(self, page: FakeSteamPage, selector: str) -> None:
+        self._page = page
+        self._selector = selector
+
+    async def count(self) -> int:
+        return 1 if self._selector in self._page.elements else 0
+
+    async def is_visible(self) -> bool:
+        return self._page.elements.get(self._selector, False)
+
+    async def click(self) -> None:
+        self._page.clicked.append(self._selector)
+        self._page.lookups_until_response = self._page.response_delay_lookups
 
 
-def test_already_wishlisted_is_success() -> None:
-    page = MagicMock()
-    page.url = "https://store.steampowered.com/app/2792610/"
-    page.goto = AsyncMock()
-    page.locator.side_effect = [locator(count=1, visible=True)]
+class FakeSteamPage:
+    """Steam Store page double: selector -> visibility of a present element.
 
-    result = asyncio.run(
-        SteamWishlistHandler().execute(
+    ``after_click`` is applied only after ``response_delay_lookups`` further
+    locator lookups, mirroring Steam's asynchronous AddToWishlist response.
+    """
+
+    def __init__(
+        self,
+        elements: dict[str, bool],
+        *,
+        url: str = STORE_URL,
+        after_click: dict[str, bool] | None = None,
+        response_delay_lookups: int = 0,
+    ) -> None:
+        self.url = url
+        self.elements = dict(elements)
+        self.after_click = dict(after_click or {})
+        self.response_delay_lookups = response_delay_lookups
+        self.lookups_until_response: int | None = None
+        self.clicked: list[str] = []
+        self.goto = AsyncMock()
+
+    def locator(self, selector: str) -> FakeLocator:
+        if self.lookups_until_response is not None:
+            if self.lookups_until_response <= 0:
+                self.elements.update(self.after_click)
+                self.lookups_until_response = None
+            else:
+                self.lookups_until_response -= 1
+        return FakeLocator(self, selector)
+
+
+def signed_in_store_page(
+    *,
+    wishlisted: bool = False,
+    **kwargs,
+) -> FakeSteamPage:
+    """Signed-in app page as captured from the live Steam Store DOM."""
+    return FakeSteamPage(
+        {
+            "#account_pulldown": True,
+            "#queueActionsCtn": True,
+            ADD_AREA: not wishlisted,
+            ADD_LINK: not wishlisted,
+            SUCCESS_AREA: wishlisted,
+            FAIL_AREA: False,
+        },
+        **kwargs,
+    )
+
+
+def run_handler(
+    page: FakeSteamPage,
+    handler: SteamWishlistHandler | None = None,
+) -> TaskExecutionResult:
+    return asyncio.run(
+        (handler or SteamWishlistHandler()).execute(
             wishlist_task(),
             page,
-            SteamWishlistTaskContext(
-                app_id=2792610,
-                store_url="https://store.steampowered.com/app/2792610/",
-            ),
+            SteamWishlistTaskContext(app_id=5080410, store_url=STORE_URL),
         )
     )
+
+
+def test_already_wishlisted_is_success_without_click() -> None:
+    page = signed_in_store_page(wishlisted=True)
+
+    result = run_handler(page)
 
     assert result.status == "SUCCESS"
     assert result.reason == "already_on_wishlist"
+    assert page.clicked == []
 
 
 def test_adds_wishlist_and_confirms_success() -> None:
-    page = MagicMock()
-    page.url = "https://store.steampowered.com/app/2792610/"
-    page.goto = AsyncMock()
-    page.locator.side_effect = [
-        locator(count=1, visible=False),
-        locator(count=1, visible=False),
-        locator(count=1, visible=False),
-        locator(count=1, visible=True, child_count=1),
-        locator(count=1, visible=True),
-    ]
-
-    result = asyncio.run(
-        SteamWishlistHandler().execute(
-            wishlist_task(),
-            page,
-            SteamWishlistTaskContext(
-                app_id=2792610,
-                store_url="https://store.steampowered.com/app/2792610/",
-            ),
-        )
+    page = signed_in_store_page(
+        after_click={ADD_AREA: False, SUCCESS_AREA: True},
     )
+
+    result = run_handler(page)
 
     assert result.status == "SUCCESS"
     assert result.reason == "added_to_wishlist"
+    assert page.clicked == [ADD_AREA]
 
 
-def test_falls_back_to_known_steam_wishlist_button_variant() -> None:
-    page = MagicMock()
-    page.url = "https://store.steampowered.com/app/5080410/"
-    page.goto = AsyncMock()
-    page.locator.side_effect = [
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=1, visible=True),
-        locator(count=0),
-        locator(count=1, visible=True),
-    ]
-
-    result = asyncio.run(
-        SteamWishlistHandler().execute(
-            wishlist_task(),
-            page,
-            SteamWishlistTaskContext(
-                app_id=5080410,
-                store_url="https://store.steampowered.com/app/5080410/",
-            ),
-        )
+def test_falls_back_to_steam_add_to_wishlist_link() -> None:
+    page = FakeSteamPage(
+        {"#account_pulldown": True, ADD_LINK: True},
+        after_click={ADD_LINK: False, SUCCESS_AREA: True},
     )
+
+    result = run_handler(page)
 
     assert result.status == "SUCCESS"
     assert result.reason == "added_to_wishlist"
+    assert page.clicked == [ADD_LINK]
 
 
 def test_login_redirect_requires_user_action() -> None:
-    page = MagicMock()
-    page.url = "https://store.steampowered.com/login/"
-    page.goto = AsyncMock()
+    page = FakeSteamPage({}, url="https://store.steampowered.com/login/")
 
-    result = asyncio.run(
-        SteamWishlistHandler().execute(
-            wishlist_task(),
-            page,
-            SteamWishlistTaskContext(
-                app_id=2792610,
-                store_url="https://store.steampowered.com/app/2792610/",
-            ),
-        )
-    )
+    result = run_handler(page)
 
     assert result.status == "NEEDS_USER_ACTION"
     assert result.reason == "steam_login_required"
 
 
-def test_unconfirmed_state_does_not_claim_success() -> None:
-    page = MagicMock()
-    page.url = "https://store.steampowered.com/app/2792610/"
-    page.goto = AsyncMock()
-    page.locator.side_effect = [
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=0),
-        locator(count=1, visible=False),
-    ]
+@pytest.mark.parametrize(
+    "sign_in_marker",
+    [WISHLIST_SIGN_IN_PROMPT, HEADER_SIGN_IN],
+)
+def test_anonymous_store_page_requires_steam_login(sign_in_marker: str) -> None:
+    # Regression for event #1515: an anonymous app page is not redirected to
+    # /login, so it used to end as wishlist_control_not_available.
+    page = FakeSteamPage({"#queueActionsCtn": True, sign_in_marker: True})
 
-    result = asyncio.run(
-        SteamWishlistHandler().execute(
-            wishlist_task(),
-            page,
-            SteamWishlistTaskContext(
-                app_id=2792610,
-                store_url="https://store.steampowered.com/app/2792610/",
-            ),
-        )
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_login_required"
+    assert page.clicked == []
+
+
+def test_owned_game_is_not_reported_as_wishlisted() -> None:
+    page = FakeSteamPage(
+        {
+            "#account_pulldown": True,
+            "#queueActionsCtn": True,
+            ".game_area_already_owned": True,
+        }
     )
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_game_already_owned"
+    assert page.clicked == []
+
+
+@pytest.mark.parametrize(
+    ("url", "elements"),
+    [
+        ("https://store.steampowered.com/agecheck/app/5080410/", {}),
+        (STORE_URL, {"#app_agegate": True}),
+    ],
+)
+def test_age_gate_is_left_to_the_user(url: str, elements: dict[str, bool]) -> None:
+    page = FakeSteamPage({"#account_pulldown": True, **elements}, url=url)
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_age_check_required"
+    assert page.clicked == []
+
+
+def test_unavailable_store_page_requires_user_action() -> None:
+    page = FakeSteamPage({"#account_pulldown": True, "#error_box": True})
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_store_page_unavailable"
+
+
+def test_unconfirmed_state_does_not_claim_success() -> None:
+    page = FakeSteamPage({"#account_pulldown": True, "#queueActionsCtn": True})
+
+    result = run_handler(page)
 
     assert result.status == "NEEDS_USER_ACTION"
     assert result.reason == "wishlist_control_not_available"
+    assert page.clicked == []
+
+
+def test_store_diagnostic_reports_markers_without_query_string() -> None:
+    page = signed_in_store_page(
+        url=f"{STORE_URL}?snr=1_5_9__205&redir=app%2F5080410#reviews",
+    )
+
+    diagnostic = asyncio.run(describe_steam_store_page(page))
+
+    assert diagnostic.startswith("url=store.steampowered.com/app/5080410/;")
+    assert "snr" not in diagnostic
+    assert "redir" not in diagnostic
+    assert "account_menu=visible" in diagnostic
+    assert "wishlist_add=visible" in diagnostic
+    assert "wishlist_success=hidden" in diagnostic
+    assert "wishlist_sign_in_prompt=absent" in diagnostic
+    assert "already_owned=absent" in diagnostic
