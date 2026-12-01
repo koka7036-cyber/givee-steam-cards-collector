@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
+from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, async_playwright
 
 from .event_analyzer import GiveeEventAnalyzer
@@ -25,7 +26,13 @@ from .givee_event_cycle import GiveeEventCycleRunner
 from .givee_verification import GiveeBrowserVerifier, GiveeVerificationResult
 from .runtime_account import RuntimeAccount, RuntimeAccountError, load_runtime_account
 from .steam_wishlist_cycle import SteamWishlistCycleResult
-from .steam_wishlist_handler import SteamWishlistTaskContext, TaskExecutionResult
+from .steam_wishlist_handler import (
+    SteamWishlistTaskContext,
+    TaskExecutionResult,
+    describe_steam_store_page,
+    is_steam_store_logged_in,
+    is_steam_store_logged_out,
+)
 from .task_parser import GiveeTaskParser
 
 
@@ -221,6 +228,29 @@ async def wait_for_steam_auth(
         timeout_ms=timeout_ms,
         poll_ms=poll_ms,
     )
+
+
+async def wait_for_steam_store_login(
+    page: Page,
+    *,
+    timeout_ms: int,
+    poll_ms: int = 250,
+) -> bool:
+    """Wait for a user-controlled sign-in to show the Steam Store account menu."""
+    remaining = timeout_ms
+
+    while remaining > 0:
+        try:
+            if await is_steam_store_logged_in(page):
+                return True
+        except PlaywrightError:
+            # The page may be between Steam login navigations.
+            pass
+
+        await asyncio.sleep(poll_ms / 1000)
+        remaining -= poll_ms
+
+    return False
 
 
 async def run_verification(
@@ -466,6 +496,15 @@ async def run_wishlist_cycle(
                         f"Manual Steam authentication did not complete within {timeout_ms} ms."
                     )
 
+            steam_sign_in_blocker = await _require_steam_store_sign_in(
+                steam_page,
+                wait_for_login=wait_for_login,
+                headless=headless,
+                timeout_ms=timeout_ms,
+            )
+            if steam_sign_in_blocker is not None:
+                return steam_sign_in_blocker
+
             if verification_trace_path is not None:
                 await capture_givee_verification_exchange(
                     givee_page, verification_trace_path
@@ -482,6 +521,11 @@ async def run_wishlist_cycle(
                     store_url=analysis.steam_store_url,
                 ),
             )
+            if event_cycle_result.reason.startswith("steam_stage:"):
+                print(
+                    "Steam store diagnostic: "
+                    f"{await describe_steam_store_page(steam_page)}"
+                )
 
             wishlist_steam_result = next(
                 (
@@ -542,6 +586,48 @@ async def run_wishlist_cycle(
             )
         finally:
             await context.close()
+
+
+async def _require_steam_store_sign_in(
+    steam_page: Page,
+    *,
+    wait_for_login: bool,
+    headless: bool,
+    timeout_ms: int,
+) -> SteamWishlistCycleResult | None:
+    """Stop, or wait for the user, while the Steam Store page is anonymous.
+
+    An anonymous store page is not redirected to /login, so the URL check used
+    for the Steam login page cannot detect it.
+    """
+    try:
+        logged_out = await is_steam_store_logged_out(steam_page)
+    except PlaywrightError:
+        # The wishlist handler re-opens the page and classifies it.
+        return None
+
+    if not logged_out:
+        return None
+
+    if not wait_for_login or headless:
+        return _cycle_needs_user_action(
+            "Steam Store is not signed in for this browser profile: the store "
+            "page shows a sign-in prompt instead of the Wishlist control. Sign "
+            "in to store.steampowered.com in this profile or rerun with "
+            "--wait-for-login."
+        )
+
+    print(
+        "Steam Store is not signed in for this browser profile. Sign in to "
+        "Steam in the opened browser tab; waiting up to "
+        f"{timeout_ms} ms (--timeout-ms)."
+    )
+    if await wait_for_steam_store_login(steam_page, timeout_ms=timeout_ms):
+        return None
+
+    return _cycle_needs_user_action(
+        f"Steam Store sign-in did not complete within {timeout_ms} ms."
+    )
 
 
 def _givee_result_for_task(
