@@ -653,3 +653,132 @@ Trace больше не сохраняет `result` и тела, кроме JSON
 `btn-success` у авторизованного пользователя не наблюдался. Следующий шаг
 прежний: живой запуск #1515 пользователем. `STEAM_WISHLIST` остаётся
 `PARTIALLY_SUPPORTED`.
+
+## 01.12.2026 — Цикл одной раздачи: проверка до действий, история итогов, автовыбор
+
+Ветка `feat/mvp-single-event-cycle-2026-12-01` поверх ветки PR #61. Givee и
+Steam из среды агента недоступны (DNS, в том числе из отдельного
+MCP-браузера Playwright), поэтому всё ниже проверено только автономными
+тестами. Живого цикла не было.
+
+### Steam stage (`0681c9b`)
+
+Кликается ссылка `#add_to_wishlist_area a[href*="AddToWishlist"]`, область
+`div#add_to_wishlist_area` — запасной вариант. Селектор с несколькими
+совпадениями — `NEEDS_USER_ACTION: wishlist_control_ambiguous` без клика;
+исключение после клика — `NEEDS_USER_ACTION:
+steam_action_error_after_click:<тип>`. Доказательства — раздел «Дополнение»
+в `docs/исследования/STEAM-WISHLIST-DOM-2026-12-01.md`.
+
+### Все задачи проверяются до первого действия (`3c00b0c`)
+
+Раньше `GiveeEventCycleRunner` проверял задачи по одной. Wishlist и проверка
+email выполнялись, затем цикл останавливался на неподдерживаемой задаче, и
+событие оставалось выполненным частично. Теперь `cycle_task_blocker()`
+просматривает весь список до создания верификатора и до действий:
+
+- пустой список задач — `NEEDS_USER_ACTION: no_tasks_found`. Раньше это был
+  ложный `SUCCESS: all_supported_required_tasks_completed`;
+- задача без поддержки (кроме `STEAM_WISHLIST`) —
+  `NEEDS_USER_ACTION: required_task_not_supported:<task_id>:<тип>`;
+- Wishlist без Steam-страницы или контекста —
+  `NEEDS_USER_ACTION: steam_context_missing:<task_id>`.
+
+### История итогов цикла (`ad2c36c`)
+
+С `--history-db` каждый цикл добавляет одну строку в SQLite-таблицу
+`event_cycle_attempts`: `recorded_at` (UTC), `account_key`, `event_id`,
+`status`, `stage`, `reason`. Результаты отдельных задач Givee по-прежнему
+пишутся в `verification_attempts`. Записи только добавляются; база старой
+версии получает таблицу при открытии.
+
+`stage` — дальняя стадия, до которой дошёл цикл:
+
+| `stage` | Где остановился цикл | Действия на событии |
+|---------|----------------------|---------------------|
+| `precondition` | вход в Givee или Steam, CAPTCHA входа, загрузка страницы события | не выполнялись |
+| `eligibility` | событие этим циклом не выполнить: нет AppID, нет Wishlist, задача без поддержки, нет задач | не выполнялись |
+| `tasks` | выполнение или проверка задач | возможны |
+| `reward` | запрошено получение награды (`--claim-reward`) | выполнялись |
+| `complete` | все задачи подтверждены Givee, награда не запрашивалась | выполнялись |
+
+`reason` — машинный код, без текста страницы и путей:
+
+- остановки runner: `givee_login_required`, `givee_login_timeout`,
+  `givee_login_captcha_failed`, `givee_login_captcha_requires_user_action`,
+  `givee_event_redirected`, `givee_event_tasks_not_loaded`,
+  `steam_app_not_resolved`, `wishlist_task_not_found`,
+  `steam_login_required`, `steam_login_timeout`, `steam_login_captcha_failed`,
+  `steam_login_captcha_requires_user_action`, `steam_store_login_required`,
+  `steam_store_login_timeout`, `reward_results_incomplete`. Статус у всех —
+  `NEEDS_USER_ACTION`, как и раньше;
+- блокер цикла: `no_tasks_found`, `required_task_not_supported:…`,
+  `steam_context_missing:…`;
+- остановка на задаче: `steam:<код обработчика Steam>` или
+  `givee:<код верификатора Givee>`;
+- успех без награды: `all_supported_required_tasks_completed`;
+- награда: `givee_reward:http_<код ответа>` или `givee_reward:no_response`;
+- непредвиденное исключение: до действий (`precondition`, `eligibility`) —
+  `FAILED: unexpected_error:<тип>`; после возможных действий —
+  `NEEDS_USER_ACTION: unexpected_error_after_action:<тип>`. Раньше исключение
+  обрывало runner без статуса и без записи. Traceback печатается в stderr, в
+  историю попадает только тип исключения.
+
+Ошибка SQLite при записи итога печатается (`Cycle history was not saved: …`)
+и не прерывает runner.
+
+### Автоматический выбор одной раздачи (`ad2c36c`)
+
+```powershell
+python -m givee_collector.givee_verification_runner `
+  --auto-wishlist-cycle `
+  --profile-dir D:\givee-collector-profile `
+  --wait-for-login `
+  --timeout-ms 300000 `
+  --history-db D:\givee-collector-data\history.sqlite3 `
+  --max-events 10
+```
+
+1. Из `--history-db` берутся события, которые этот аккаунт уже обработал:
+   любая стадия, кроме `precondition`. Они не открываются. Повторить такое
+   событие можно только явным `--wishlist-cycle-event-url`.
+2. В отдельном браузере Chrome без профиля, анонимно и только на чтение,
+   выполняется существующий discovery pipeline: список событий, не больше
+   `--max-events` необработанных, анализ страницы, AppID, Steam Trading Cards
+   (`GiveeFilterEngine`: AppID и карточки обязательны), разбор задач. Профиль
+   аккаунта не используется: его нельзя открыть дважды.
+3. Выбирается первое в порядке списка событие, которое цикл может завершить:
+   кандидат доступен, фильтр выбрал событие, есть ссылка Steam Store,
+   `cycle_task_blocker()` не нашёл блокера, есть задача Wishlist. Причины
+   отказа печатаются: `Auto selection: event <id> rejected: <код>`. Коды:
+   `candidate_<статус>:<причина>`, `analysis_error:<тип>`,
+   `filter_not_selected:<причины>`, `steam_store_url_missing`, коды
+   `cycle_task_blocker()`, `wishlist_task_not_found`.
+4. Для выбранного события выполняется ровно один обычный цикл, как с
+   `--wishlist-cycle-event-url`. Авторизованная страница проверяется заново
+   до первого действия. Награда не запрашивается: `--claim-reward` вместе с
+   `--auto-wishlist-cycle` отклоняется.
+
+Нет подходящего события — `SKIPPED: no_eligible_event`; ошибка обхода —
+`FAILED: event_discovery_failed:<тип>`. Эти итоги в историю не пишутся:
+события нет.
+
+Live-тест `tests/test_wishlist_event_selection_live.py` (маркер
+`integration`, workflow `Live tests`) выполняет тот же анонимный обход в
+Chromium и печатает выбранное событие, типы задач и причины отказа. Наличие
+подходящего события он не требует.
+
+### UNKNOWN
+
+- видны ли задачи анонимно на текущем Givee. Если нет, auto-режим отклонит
+  события с `no_tasks_found` и вернёт `SKIPPED`. Ответ даст первый запуск
+  `Live tests` с новым тестом;
+- проходит ли анонимный обход Givee в Chrome у пользователя без
+  дополнительной проверки сайта. В GitHub Actions read-only pipeline в
+  Chromium прошёл 01.12.2026 (run `46588155144`);
+- подходит ли сейчас #1515 и какое событие выберет auto-режим;
+- всё, что перечислено в разделах выше: признак подтверждённой строки,
+  `/ru/event/check`, `settle_ms`, поток награды.
+
+`STEAM_WISHLIST` остаётся `PARTIALLY_SUPPORTED`. MVP не завершён: полный
+цикл на реальном аккаунте не подтверждён.

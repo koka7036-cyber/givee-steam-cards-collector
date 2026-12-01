@@ -176,7 +176,8 @@ CSS-классы и `data-type` кнопок (не больше шести) и �
 кнопка из таблицы выше. Текст строк, ссылки, query и значение
 `data-result` не выводятся.
 
-`--history-db PATH` (только вместе с `--wishlist-cycle-event-url`) добавляет
+`--history-db PATH` (вместе с `--wishlist-cycle-event-url` или
+`--auto-wishlist-cycle`) добавляет
 каждый результат Givee в SQLite-таблицу `verification_attempts`:
 `recorded_at` (UTC), `account_key`, `event_id`, `task_id`, `task_type`,
 `status`, `reason`, `message`. Записи только добавляются.
@@ -185,11 +186,17 @@ CSS-классы и `data-type` кнопок (не больше шести) и �
   `profile:<первые 16 hex SHA-256 пути профиля>`. Сырой путь не хранится: в нём
   может быть имя пользователя Windows.
 - Cookies, токены, `data-result`, текст страницы и ключ CAPTCHA не хранятся.
-- Не записываются: ранние остановки до цикла (вход, предусловия), результат
-  Steam stage, режимы `--event-url` и `--start-url`, получение награды.
+- В `verification_attempts` не записываются: ранние остановки до цикла
+  (вход, предусловия), результат Steam stage, режимы `--event-url` и
+  `--start-url`, получение награды. С коммита `ad2c36c` итог каждого цикла,
+  включая ранние остановки и Steam stage, записывается отдельной строкой в
+  `event_cycle_attempts` (см. `docs/этапы/ЭТАП-16-GIVEE-VERIFICATION.md`,
+  раздел «Цикл одной раздачи»).
 - Не реализованы: запись намерения до клика (АРХИТЕКТУРА §8), таблицы
-  `task_attempts` и `audit_log`. История не блокирует повторный запуск:
-  источник истины — состояние строки на странице.
+  `task_attempts` и `audit_log`. Явный запуск `--wishlist-cycle-event-url`
+  история не блокирует: источник истины — состояние строки на странице.
+  Только `--auto-wishlist-cycle` не предлагает события, которые этот аккаунт
+  уже обработал.
 - Ошибка SQLite при записи не прерывает runner: печатается
   `Verification history was not fully saved: <тип>: <сообщение>.`, затем
   обычный итог цикла. Записи, сделанные до ошибки, остаются.
@@ -286,9 +293,13 @@ python -m givee_collector.givee_verification_runner `
   --verification-trace-path D:\givee-collector-data\trace.json
 ```
 
-Каталог `D:\givee-collector-data` должен быть вне репозитория. Прислать:
+Каталог `D:\givee-collector-data` должен быть вне репозитория. Если #1515
+закрыт, вместо `--wishlist-cycle-event-url …` указать
+`--auto-wishlist-cycle --max-events 10`: runner сам выберет одну
+необработанную раздачу с Wishlist (см. `docs/этапы/ЭТАП-16-GIVEE-VERIFICATION.md`,
+раздел «Цикл одной раздачи»). Прислать:
 
-- итоговую строку результата;
+- итоговую строку результата и строки `Auto selection: …`, если есть;
 - все строки `Givee task row diagnostic …` и `Steam store diagnostic …`, если
   есть; особенно значения `verified_marker` и `unverified_control`;
 - что видно в строке задания на странице Givee до и после проверки: цвет и
