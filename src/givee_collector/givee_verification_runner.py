@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import getpass
 import json
+import re
+import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -33,7 +35,8 @@ from .steam_wishlist_handler import (
     is_steam_store_logged_in,
     is_steam_store_logged_out,
 )
-from .task_parser import GiveeTaskParser
+from .task_parser import GiveeTask, GiveeTaskParser
+from .verification_history import VerificationHistory, history_account_key
 
 
 def validate_givee_url(url: str) -> str:
@@ -110,59 +113,79 @@ async def wait_for_manual_auth(
 
 
 
+_TRACE_SENSITIVE_MARKERS = (
+    "token",
+    "secret",
+    "password",
+    "cookie",
+    "csrf",
+    "captcha",
+    "session",
+    # Givee's opaque per-task ``data-result`` value.
+    "result",
+)
+_TRACE_FORM_KEY = re.compile(r"[A-Za-z0-9_.\-\[\]]+")
+_NOT_JSON = object()
+
+
+def _is_sensitive_trace_key(key: str) -> bool:
+    lowered = key.lower()
+    return any(marker in lowered for marker in _TRACE_SENSITIVE_MARKERS)
+
+
+def _redact_trace_leaf(value):
+    """Hide a value that carries markup: it can embed a CSRF token."""
+    if isinstance(value, str) and "<" in value:
+        return "[REDACTED]"
+    return value
+
+
+def _redact_trace_json(item):
+    if isinstance(item, dict):
+        return {
+            key: "[REDACTED]" if _is_sensitive_trace_key(key) else _redact_trace_json(val)
+            for key, val in item.items()
+        }
+    if isinstance(item, list):
+        return [_redact_trace_json(val) for val in item]
+    return _redact_trace_leaf(item)
+
+
 def _redact_trace_value(value: str) -> str:
-    """Redact credential/token-like values before writing a trace."""
-    sensitive = ("token", "secret", "password", "cookie", "csrf", "captcha", "session")
+    """Redact credential/token-like values before writing a trace.
+
+    JSON and plain ``key=value`` forms keep their structure with sensitive
+    keys and markup values hidden. Any other body (HTML, multipart, text) is
+    replaced by its size, because its secrets cannot be located reliably.
+    """
+    if not value:
+        return value
 
     try:
         parsed_json = json.loads(value)
     except (TypeError, json.JSONDecodeError):
-        parsed_json = None
+        parsed_json = _NOT_JSON
 
-    if parsed_json is not None:
-        def has_sensitive_key(item) -> bool:
-            if isinstance(item, dict):
-                return any(
-                    any(marker in key.lower() for marker in sensitive)
-                    or has_sensitive_key(val)
-                    for key, val in item.items()
-                )
-            if isinstance(item, list):
-                return any(has_sensitive_key(val) for val in item)
-            return False
-
-        if not has_sensitive_key(parsed_json):
+    if parsed_json is not _NOT_JSON:
+        redacted_json = _redact_trace_json(parsed_json)
+        if redacted_json == parsed_json:
             return value
-
-        def redact_json(item):
-            if isinstance(item, dict):
-                return {
-                    key: "[REDACTED]"
-                    if any(marker in key.lower() for marker in sensitive)
-                    else redact_json(val)
-                    for key, val in item.items()
-                }
-            if isinstance(item, list):
-                return [redact_json(val) for val in item]
-            return item
-
-        return json.dumps(redact_json(parsed_json), ensure_ascii=False)
+        return json.dumps(redacted_json, ensure_ascii=False)
 
     try:
-        pairs = parse_qsl(value, keep_blank_values=True)
+        pairs = parse_qsl(value, keep_blank_values=True, strict_parsing=True)
     except ValueError:
-        return value
+        pairs = []
 
-    if not pairs:
-        return value
+    if not pairs or not all(_TRACE_FORM_KEY.fullmatch(key) for key, _ in pairs):
+        return f"[REDACTED: {len(value.encode('utf-8'))} bytes]"
 
-    redacted = []
-    for key, val in pairs:
-        if any(marker in key.lower() for marker in sensitive):
-            redacted.append((key, "[REDACTED]"))
-        else:
-            redacted.append((key, val))
-    return urlencode(redacted)
+    return urlencode(
+        [
+            (key, "[REDACTED]" if _is_sensitive_trace_key(key) else _redact_trace_leaf(val))
+            for key, val in pairs
+        ]
+    )
 
 
 def _redact_trace_url(url: str) -> str:
@@ -173,16 +196,27 @@ def _redact_trace_url(url: str) -> str:
     return urlunparse(parsed._replace(query=_redact_trace_value(parsed.query)))
 
 
+def _is_givee_check_request(method: str, url: str) -> bool:
+    """Match the historical action check and the currently observed event check.
+
+    The method, body and response of ``/event/check`` are UNKNOWN, so any
+    method is captured for it.
+    """
+    path = urlparse(url).path
+    if "/action/check/" in path:
+        return method.upper() == "POST"
+    return path.rstrip("/").endswith("/event/check")
+
+
 async def capture_givee_verification_exchange(
     page: Page,
     trace_path: Path,
 ) -> None:
-    """Capture one Givee action-check exchange without credentials or cookies."""
+    """Capture the last Givee check exchange without credentials or cookies."""
     pending: dict[int, dict[str, object]] = {}
 
     def on_request(request) -> None:
-        parsed = urlparse(request.url)
-        if request.method.upper() != "POST" or "/action/check/" not in parsed.path:
+        if not _is_givee_check_request(request.method, request.url):
             return
         pending[id(request)] = {
             "request": {
@@ -198,12 +232,14 @@ async def capture_givee_verification_exchange(
         if item is None:
             return
         try:
-            response_body = await response.text()
+            raw_body = await response.text()
         except Exception:
             response_body = "[UNAVAILABLE]"
+        else:
+            response_body = _redact_trace_value(raw_body)
         item["response"] = {
             "status": response.status,
-            "body": _redact_trace_value(response_body),
+            "body": response_body,
         }
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         trace_path.write_text(
@@ -362,8 +398,13 @@ async def run_wishlist_cycle(
     verification_trace_path: Path | None = None,
     claim_reward: bool = False,
     runtime_account: RuntimeAccount | None = None,
+    history_db: Path | None = None,
 ) -> SteamWishlistCycleResult:
-    """Run one real Steam Wishlist -> Givee verification cycle."""
+    """Run one real Steam Wishlist -> Givee verification cycle.
+
+    With ``history_db`` every Givee verification result of the cycle is
+    appended to the SQLite ``verification_attempts`` table.
+    """
     if wishlist_occurrence < 1:
         raise ValueError("wishlist_occurrence must be >= 1")
 
@@ -374,6 +415,7 @@ async def run_wishlist_cycle(
 
     profile_dir = _resolve_runtime_profile(profile_dir, runtime_account)
     profile_dir.mkdir(parents=True, exist_ok=True)
+    history = VerificationHistory(history_db) if history_db is not None else None
 
     async with async_playwright() as playwright:
         context = await playwright.chromium.launch_persistent_context(
@@ -526,6 +568,22 @@ async def run_wishlist_cycle(
                     "Steam store diagnostic: "
                     f"{await describe_steam_store_page(steam_page)}"
                 )
+            if history is not None:
+                record_givee_history(
+                    history,
+                    account_key=history_account_key(
+                        profile_dir=profile_dir,
+                        runtime_account=runtime_account,
+                    ),
+                    event_id=target_event_id,
+                    tasks=tasks,
+                    givee_results=event_cycle_result.givee_results,
+                )
+            await _print_givee_row_diagnostics(
+                givee_page,
+                tasks,
+                event_cycle_result.givee_results,
+            )
 
             wishlist_steam_result = next(
                 (
@@ -630,6 +688,46 @@ async def _require_steam_store_sign_in(
     )
 
 
+def record_givee_history(
+    history: VerificationHistory,
+    *,
+    account_key: str,
+    event_id: str,
+    tasks: tuple[GiveeTask, ...],
+    givee_results: tuple[GiveeVerificationResult, ...],
+) -> None:
+    """Persist each Givee result against its task instance.
+
+    The event cycle appends one Givee result per processed task, in task order,
+    and stops at the first unsuccessful one. A storage error is reported, not
+    raised: the Givee checks already ran and their result must still be shown.
+    """
+    try:
+        for task, result in zip(tasks, givee_results):
+            history.record(
+                account_key=account_key,
+                event_id=event_id,
+                task=task,
+                result=result,
+            )
+    except sqlite3.Error as exc:
+        print(f"Verification history was not fully saved: {type(exc).__name__}: {exc}.")
+
+
+async def _print_givee_row_diagnostics(
+    page: Page,
+    tasks: tuple[GiveeTask, ...],
+    givee_results: tuple[GiveeVerificationResult, ...],
+) -> None:
+    """Print safe row markers for every task that reached Givee verification."""
+    verifier = GiveeBrowserVerifier(page)
+    for task in tasks[: len(givee_results)]:
+        print(
+            f"Givee task row diagnostic {task.task_id}: "
+            f"{await verifier.describe_task_row(task, tasks)}"
+        )
+
+
 def _givee_result_for_task(
     task,
     tasks,
@@ -724,6 +822,10 @@ def main() -> int:
     parser.add_argument("--wait-for-login", action="store_true")
     parser.add_argument("--timeout-ms", type=int, default=30_000)
     parser.add_argument("--verification-trace-path")
+    parser.add_argument(
+        "--history-db",
+        help="SQLite file that records Givee verification attempts (wishlist cycle only).",
+    )
     parser.add_argument("--vault-path")
     parser.add_argument("--steam-id64")
     parser.add_argument(
@@ -741,6 +843,8 @@ def main() -> int:
         )
     except ValueError as exc:
         parser.error(str(exc))
+    if args.history_db and args.wishlist_cycle_event_url is None:
+        parser.error("--history-db requires --wishlist-cycle-event-url.")
 
     runtime_account = _load_runtime_account_from_args(args, parser)
 
@@ -759,6 +863,7 @@ def main() -> int:
                 ),
                 claim_reward=args.claim_reward,
                 runtime_account=runtime_account,
+                history_db=Path(args.history_db) if args.history_db else None,
             )
         )
         print(
