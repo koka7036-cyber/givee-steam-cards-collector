@@ -10,9 +10,13 @@ on:
       - "test/**"
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -30,5 +34,7 @@ jobs:
       - name: Install Playwright Chromium
         run: python -m playwright install --with-deps chromium
 
-      - name: Run smoke tests
-        run: python -m pytest
+      # Live-тесты (маркер integration) зависят от givee.club и Steam и
+      # запускаются отдельно: .github/workflows/live.yml.
+      - name: Run offline tests (live excluded)
+        run: python -m pytest -m "not integration" -ra
