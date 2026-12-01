@@ -1,6 +1,14 @@
 import asyncio
+from pathlib import Path
 
-from givee_collector.event_analyzer import GiveeEventAnalyzer
+import pytest
+from playwright.async_api import async_playwright
+
+from givee_collector.event_analyzer import (
+    STEAM_STORE_APP_LINK_SELECTOR,
+    STEAMDB_APP_LINK_SELECTOR,
+    GiveeEventAnalyzer,
+)
 
 
 class FakeLocator:
@@ -43,12 +51,12 @@ class FakePage:
         return self._title
 
     def locator(self, selector):
-        if selector == 'a[href*="store.steampowered.com/app/"]':
+        if selector == STEAM_STORE_APP_LINK_SELECTOR:
             return FakeLocator(
                 hrefs=[self.steam_url] if self.steam_url else [],
                 counts=1 if self.steam_url else 0,
             )
-        if selector == 'a[href*="steamdb.info/app/"]':
+        if selector == STEAMDB_APP_LINK_SELECTOR:
             return FakeLocator(
                 hrefs=[self.steamdb_url] if self.steamdb_url else [],
                 counts=1 if self.steamdb_url else 0,
@@ -147,3 +155,69 @@ def test_analyzer_extracts_raffle_and_reward_count():
     assert result.reward_count == 3000
     assert result.game_title == "Cinema Tycoon"
     assert result.steam_app_id == 5080410
+
+
+# Synthetic offline page: the task row comes before the reward link and links
+# straight to its own Steam target, as on the signed-in #1508 page
+# (docs/исследования/ИССЛЕДОВАНИЕ-GIVEE.md, 10.21). Real link order: UNKNOWN.
+SIGNED_IN_EVENT_PAGE = """<!doctype html>
+<html><head><title>3000x Stickman Killing Zombie - Free Steam cd keys giveaway</title></head>
+<body>
+<div class="event-actions"><table><tbody>
+<tr>
+  <td class="event-action-icon"><i class="fa fa-steam"></i></td>
+  <td class="event-action-label">
+    <a href="https://store.steampowered.com/app/4529690/Cowgirl_Milk_Cafe/">Wishlist this game on Steam store</a>
+  </td>
+  <td class="event-action-buttons"></td>
+</tr>
+</tbody></table></div>
+__REWARD_LINKS__
+</body></html>"""
+
+
+async def _analyze_offline(html: str):
+    async with async_playwright() as playwright:
+        if not Path(playwright.chromium.executable_path).exists():
+            pytest.skip(
+                "Playwright Chromium is not installed: "
+                "python -m playwright install chromium"
+            )
+        browser = await playwright.chromium.launch()
+        try:
+            page = await browser.new_page()
+            await page.set_content(html)
+            return await GiveeEventAnalyzer().analyze(page, event_id="1508")
+        finally:
+            await browser.close()
+
+
+@pytest.mark.parametrize(
+    ("reward_links", "expected_app_id", "expected_steamdb_url"),
+    [
+        (
+            '<a href="https://store.steampowered.com/app/2792610/">Stickman Killing Zombie</a>'
+            ' <a href="https://steamdb.info/app/2792610/">SteamDB</a>',
+            2792610,
+            "https://steamdb.info/app/2792610/",
+        ),
+        ("", None, None),
+    ],
+    ids=["reward_link_after_task_row", "only_task_row_links"],
+)
+def test_task_row_store_link_is_not_taken_for_the_reward_game(
+    reward_links: str,
+    expected_app_id: int | None,
+    expected_steamdb_url: str | None,
+) -> None:
+    # Regression (#65): the first store link of the page was the reward game,
+    # so a task row placed before the reward link replaced its AppID.
+    result = asyncio.run(
+        _analyze_offline(
+            SIGNED_IN_EVENT_PAGE.replace("__REWARD_LINKS__", reward_links)
+        )
+    )
+
+    assert result.steam_app_id == expected_app_id
+    assert result.steamdb_url == expected_steamdb_url
+    assert result.tasks == ("Wishlist this game on Steam store",)

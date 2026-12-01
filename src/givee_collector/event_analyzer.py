@@ -12,6 +12,14 @@ from playwright.async_api import Page
 
 EventType = Literal["PROMO", "RAFFLE", "UNKNOWN"]
 
+# A link in a task row's label is that task's own target (signed-in #1508,
+# docs/исследования/ИССЛЕДОВАНИЕ-GIVEE.md 10.21), never the reward game.
+_OUTSIDE_TASK_LABELS = ":not(.event-action-label a)"
+STEAM_STORE_APP_LINK_SELECTOR = (
+    f'a[href*="store.steampowered.com/app/"]{_OUTSIDE_TASK_LABELS}'
+)
+STEAMDB_APP_LINK_SELECTOR = f'a[href*="steamdb.info/app/"]{_OUTSIDE_TASK_LABELS}'
+
 
 @dataclass(frozen=True)
 class GiveeEventAnalysis:
@@ -39,10 +47,8 @@ class GiveeEventAnalyzer:
         body = await page.locator("body").inner_text()
         event_type = self._detect_event_type(page_title, body)
 
-        steam_store_url = await self._find_app_url(
-            page, 'a[href*="store.steampowered.com/app/"]'
-        )
-        steamdb_url = await self._find_app_url(page, 'a[href*="steamdb.info/app/"]')
+        steam_store_url = await self._find_app_url(page, STEAM_STORE_APP_LINK_SELECTOR)
+        steamdb_url = await self._find_app_url(page, STEAMDB_APP_LINK_SELECTOR)
 
         steam_app_id = self._extract_app_id(steam_store_url)
         game_title = self._extract_game_title(page_title, body)

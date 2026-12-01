@@ -176,7 +176,8 @@ CSS-классы и `data-type` кнопок (не больше шести) и �
 кнопка из таблицы выше. Текст строк, ссылки, query и значение
 `data-result` не выводятся.
 
-`--history-db PATH` (только вместе с `--wishlist-cycle-event-url`) добавляет
+`--history-db PATH` (вместе с `--wishlist-cycle-event-url` или
+`--auto-wishlist-cycle`) добавляет
 каждый результат Givee в SQLite-таблицу `verification_attempts`:
 `recorded_at` (UTC), `account_key`, `event_id`, `task_id`, `task_type`,
 `status`, `reason`, `message`. Записи только добавляются.
@@ -185,11 +186,17 @@ CSS-классы и `data-type` кнопок (не больше шести) и �
   `profile:<первые 16 hex SHA-256 пути профиля>`. Сырой путь не хранится: в нём
   может быть имя пользователя Windows.
 - Cookies, токены, `data-result`, текст страницы и ключ CAPTCHA не хранятся.
-- Не записываются: ранние остановки до цикла (вход, предусловия), результат
-  Steam stage, режимы `--event-url` и `--start-url`, получение награды.
+- В `verification_attempts` не записываются: ранние остановки до цикла
+  (вход, предусловия), результат Steam stage, режимы `--event-url` и
+  `--start-url`, получение награды. С коммита `ad2c36c` итог каждого цикла,
+  включая ранние остановки и Steam stage, записывается отдельной строкой в
+  `event_cycle_attempts` (см. `docs/этапы/ЭТАП-16-GIVEE-VERIFICATION.md`,
+  раздел «Цикл одной раздачи»).
 - Не реализованы: запись намерения до клика (АРХИТЕКТУРА §8), таблицы
-  `task_attempts` и `audit_log`. История не блокирует повторный запуск:
-  источник истины — состояние строки на странице.
+  `task_attempts` и `audit_log`. Явный запуск `--wishlist-cycle-event-url`
+  история не блокирует: источник истины — состояние строки на странице.
+  Только `--auto-wishlist-cycle` не предлагает события, которые этот аккаунт
+  уже обработал.
 - Ошибка SQLite при записи не прерывает runner: печатается
   `Verification history was not fully saved: <тип>: <сообщение>.`, затем
   обычный итог цикла. Записи, сделанные до ошибки, остаются.
@@ -286,11 +293,17 @@ python -m givee_collector.givee_verification_runner `
   --verification-trace-path D:\givee-collector-data\trace.json
 ```
 
-Каталог `D:\givee-collector-data` должен быть вне репозитория. Прислать:
+Каталог `D:\givee-collector-data` должен быть вне репозитория. Если #1515
+закрыт, вместо `--wishlist-cycle-event-url …` указать
+`--auto-wishlist-cycle --max-events 10`: runner сам выберет одну
+необработанную раздачу с Wishlist (см. `docs/этапы/ЭТАП-16-GIVEE-VERIFICATION.md`,
+раздел «Цикл одной раздачи»). Прислать:
 
-- итоговую строку результата;
+- итоговую строку результата и строки `Auto selection: …`, если есть;
+- строки `Wishlist target …` (AppID цели каждой задачи Wishlist);
 - все строки `Givee task row diagnostic …` и `Steam store diagnostic …`, если
-  есть; особенно значения `verified_marker` и `unverified_control`;
+  есть; особенно значения `verified_marker`, `unverified_control` и
+  `label_links`;
 - что видно в строке задания на странице Givee до и после проверки: цвет и
   вид кнопки, есть ли иконка обновления.
 
@@ -301,3 +314,46 @@ python -m givee_collector.givee_verification_runner `
 с именем аккаунта. Файл trace перед отправкой просмотреть: известные
 секретные поля редактируются, но ответ Givee может содержать неизвестные
 данные.
+
+## Дополнение 01.12.2026: цель Wishlist из ссылки строки (`ede01d8`)
+
+### Дефект
+
+Цикл одной раздачи передавал каждой задаче Wishlist AppID награды: первую
+ссылку `store.steampowered.com/app/` на странице (`event_analyzer`). Цель
+задачи Wishlist задаётся её строкой, а не наградой.
+
+### Источники
+
+| № | Источник | Что показывает | Версия | Метка |
+|---|----------|----------------|--------|-------|
+| 1 | `docs/исследования/ИССЛЕДОВАНИЕ-GIVEE.md`, раздел 10.21 | на авторизованной странице #1508 три строки «Добавьте игру в список желаемого Steam» ведут на 4529690, 3634320 и 5329820; награда — 2792610 | 13.11.2026 | USER_PROVIDED_URLS |
+| 2 | там же, раздел 10.6 | у анонима ссылки строк ведут на вход Givee | 13.11.2026 | OBSERVED |
+| 3 | `longnull/GiveawayCompanion`, `GiveawayCompanion.user.js`, строка 768 | цель Wishlist: `.event-action-label a` строки с `.fa-plus-circle`; `href` без `#` или `a[href="#"]` с `data-steam-wishlist-appid`. Если AppID не извлечь из `href`, следует редиректу (`utils.resolveUrl`) | `421473ce`, v1.9.2 | OBSERVED (код) |
+| 4 | `HCLonely/auto-task`, `src/scripts/website/GiveeClub.ts`, строки 187–240 | строка — `.event-actions tr`, описание — `.event-action-label a`; `appId` из `data-steam-wishlist-appid`, иначе ссылка после `getRedirectLink`, если она `^https?://store.steampowered.com/app/` | `567bdb32b2df` | OBSERVED (код) |
+| 5 | `beltranamenabar/userscripts`, `givee.club.user.js` | `a.pseudo[data-steam-wishlist-appid]` открывает окно Wishlist | `43a93ecfa142` (27.06.2022) | OBSERVED (код, старый) |
+
+### Правило проекта
+
+- Цель принимается только из атрибута `data-steam-wishlist-appid` или из
+  прямого `href` `http(s)://store.steampowered.com/app/<id>` ссылки
+  `.event-action-label a` своей строки (строка ищется тем же правилом, что
+  и проверка).
+- Редиректам Givee проект не следует, в отличие от источников 3 и 4:
+  неизвестно, что Givee записывает при переходе. Такая строка даёт
+  `NEEDS_USER_ACTION: wishlist_target_unresolved:<задача>:target_link_unrecognized`
+  до любого действия.
+- Два разных AppID в строке или AppID рядом с нераспознанной ссылкой —
+  `target_ambiguous`: соседняя ссылка может вести на другую игру.
+- Диагностика `label_links=[…]` показывает вид каждой ссылки без пути и
+  query: `appid_attr`, `appid_attr_invalid`, `steam_app`, `pseudo`,
+  `other:<хост>`.
+
+### UNKNOWN
+
+- В какой форме текущий Givee отдаёт ссылку строки Wishlist авторизованному
+  пользователю. Источник 1 — адреса, скопированные владельцем; способ
+  копирования (адрес ссылки или адрес открывшейся страницы) не записан,
+  поэтому форма `href` в DOM не подтверждена. Ответ даст `label_links`
+  живого запуска.
+- Цель строки `1515:3`.

@@ -16,7 +16,8 @@ from givee_collector.task_parser import GiveeTask
 
 STORE_URL = "https://store.steampowered.com/app/5080410/"
 ADD_AREA = "#add_to_wishlist_area"
-ADD_LINK = 'a[href*="AddToWishlist"]'
+ADD_LINK = '#add_to_wishlist_area a[href*="AddToWishlist"]'
+PAGE_WIDE_ADD_LINK = 'a[href*="AddToWishlist"]'
 SUCCESS_AREA = "#add_to_wishlist_area_success"
 FAIL_AREA = "#add_to_wishlist_area_fail"
 WISHLIST_SIGN_IN_PROMPT = '#queueActionsCtn a[href*="/login"]'
@@ -35,19 +36,30 @@ def wishlist_task() -> GiveeTask:
     )
 
 
+class StrictModeViolation(Exception):
+    """Stands in for Playwright's strict-mode error on multi-match locators."""
+
+
 class FakeLocator:
     def __init__(self, page: FakeSteamPage, selector: str) -> None:
         self._page = page
         self._selector = selector
 
     async def count(self) -> int:
-        return 1 if self._selector in self._page.elements else 0
+        if self._selector not in self._page.elements:
+            return 0
+        return self._page.counts.get(self._selector, 1)
 
     async def is_visible(self) -> bool:
+        # Playwright's Locator.is_visible() is strict like click().
+        if await self.count() > 1:
+            raise StrictModeViolation(self._selector)
         return self._page.elements.get(self._selector, False)
 
     async def click(self) -> None:
         self._page.clicked.append(self._selector)
+        if self._page.click_error is not None:
+            raise self._page.click_error
         self._page.lookups_until_response = self._page.response_delay_lookups
 
 
@@ -56,6 +68,7 @@ class FakeSteamPage:
 
     ``after_click`` is applied only after ``response_delay_lookups`` further
     locator lookups, mirroring Steam's asynchronous AddToWishlist response.
+    ``counts`` overrides the default single match of a present selector.
     """
 
     def __init__(
@@ -65,11 +78,15 @@ class FakeSteamPage:
         url: str = STORE_URL,
         after_click: dict[str, bool] | None = None,
         response_delay_lookups: int = 0,
+        counts: dict[str, int] | None = None,
+        click_error: Exception | None = None,
     ) -> None:
         self.url = url
         self.elements = dict(elements)
         self.after_click = dict(after_click or {})
         self.response_delay_lookups = response_delay_lookups
+        self.counts = dict(counts or {})
+        self.click_error = click_error
         self.lookups_until_response: int | None = None
         self.clicked: list[str] = []
         self.goto = AsyncMock()
@@ -128,21 +145,22 @@ def test_already_wishlisted_is_success_without_click() -> None:
 
 def test_adds_wishlist_and_confirms_success() -> None:
     page = signed_in_store_page(
-        after_click={ADD_AREA: False, SUCCESS_AREA: True},
+        after_click={ADD_AREA: False, ADD_LINK: False, SUCCESS_AREA: True},
     )
 
     result = run_handler(page)
 
     assert result.status == "SUCCESS"
     assert result.reason == "added_to_wishlist"
-    assert page.clicked == [ADD_AREA]
+    # The link itself is clicked: a click on the area's centre can miss it.
+    assert page.clicked == [ADD_LINK]
 
 
 def test_waits_for_asynchronous_wishlist_confirmation() -> None:
     # Steam's AddToWishlist() shows the success area only after its
     # /api/addtowishlist request completes, not synchronously with the click.
     page = signed_in_store_page(
-        after_click={ADD_AREA: False, SUCCESS_AREA: True},
+        after_click={ADD_AREA: False, ADD_LINK: False, SUCCESS_AREA: True},
         response_delay_lookups=5,
     )
 
@@ -153,12 +171,12 @@ def test_waits_for_asynchronous_wishlist_confirmation() -> None:
 
     assert result.status == "SUCCESS"
     assert result.reason == "added_to_wishlist"
-    assert page.clicked == [ADD_AREA]
+    assert page.clicked == [ADD_LINK]
 
 
 def test_steam_rejection_after_click_is_failed() -> None:
     page = signed_in_store_page(
-        after_click={ADD_AREA: False, FAIL_AREA: True},
+        after_click={ADD_AREA: False, ADD_LINK: False, FAIL_AREA: True},
         response_delay_lookups=3,
     )
 
@@ -169,7 +187,7 @@ def test_steam_rejection_after_click_is_failed() -> None:
 
     assert result.status == "FAILED"
     assert result.reason == "steam_rejected_wishlist_action"
-    assert page.clicked == [ADD_AREA]
+    assert page.clicked == [ADD_LINK]
 
 
 def test_missing_wishlist_response_is_not_retried_or_claimed() -> None:
@@ -182,7 +200,7 @@ def test_missing_wishlist_response_is_not_retried_or_claimed() -> None:
 
     assert result.status == "NEEDS_USER_ACTION"
     assert result.reason == "wishlist_state_not_confirmed"
-    assert page.clicked == [ADD_AREA]
+    assert page.clicked == [ADD_LINK]
 
 
 @pytest.mark.parametrize(
@@ -197,17 +215,77 @@ def test_rejects_invalid_wishlist_result_wait(
         SteamWishlistHandler(result_timeout_ms=result_timeout_ms, poll_ms=poll_ms)
 
 
-def test_falls_back_to_steam_add_to_wishlist_link() -> None:
+def test_falls_back_to_wishlist_area_without_link() -> None:
     page = FakeSteamPage(
-        {"#account_pulldown": True, ADD_LINK: True},
-        after_click={ADD_LINK: False, SUCCESS_AREA: True},
+        {"#account_pulldown": True, ADD_AREA: True},
+        after_click={ADD_AREA: False, SUCCESS_AREA: True},
     )
 
     result = run_handler(page)
 
     assert result.status == "SUCCESS"
     assert result.reason == "added_to_wishlist"
-    assert page.clicked == [ADD_LINK]
+    assert page.clicked == [ADD_AREA]
+
+
+def test_add_to_wishlist_link_outside_wishlist_area_is_not_clicked() -> None:
+    # Such a link may wishlist another app, and its result would not render in
+    # this app's wishlist success area.
+    page = FakeSteamPage({"#account_pulldown": True, PAGE_WIDE_ADD_LINK: True})
+
+    result = run_handler(
+        page,
+        SteamWishlistHandler(result_timeout_ms=5, poll_ms=1),
+    )
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "wishlist_control_not_available"
+    assert page.clicked == []
+
+
+def test_ambiguous_wishlist_control_is_not_clicked() -> None:
+    page = signed_in_store_page(counts={ADD_LINK: 2})
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "wishlist_control_ambiguous"
+    assert page.clicked == []
+
+
+@pytest.mark.parametrize(
+    ("failing_step", "expected_status", "expected_reason", "expected_clicks"),
+    [
+        ("goto", "FAILED", "steam_action_error:TimeoutError", []),
+        (
+            "click",
+            "NEEDS_USER_ACTION",
+            "steam_action_error_after_click:TimeoutError",
+            [ADD_LINK],
+        ),
+    ],
+)
+def test_browser_error_status_depends_on_whether_click_was_sent(
+    failing_step: str,
+    expected_status: str,
+    expected_reason: str,
+    expected_clicks: list[str],
+) -> None:
+    # After the click Steam may already have wishlisted the game, so the
+    # outcome is unknown rather than failed. Messages may contain markup.
+    error = TimeoutError("<div id='account_pulldown'>private</div>")
+    page = signed_in_store_page(
+        click_error=error if failing_step == "click" else None,
+    )
+    if failing_step == "goto":
+        page.goto.side_effect = error
+
+    result = run_handler(page)
+
+    assert result.status == expected_status
+    assert result.reason == expected_reason
+    assert page.clicked == expected_clicks
+    assert "private" not in result.reason
 
 
 def test_login_redirect_requires_user_action() -> None:
@@ -268,6 +346,41 @@ def test_age_gate_is_left_to_the_user(url: str, elements: dict[str, bool]) -> No
     assert page.clicked == []
 
 
+@pytest.mark.parametrize(
+    "landed_url",
+    [
+        "https://store.steampowered.com/app/1948450/Other_Game/",
+        "https://store.steampowered.com/agecheck/app/1948450/",
+        "https://store.steampowered.com/",
+        "https://store.steampowered.com/app/50804100/",
+        "https://store.steampowered.com.evil.test/app/5080410/",
+    ],
+)
+def test_wishlist_markers_of_another_page_are_not_trusted(landed_url: str) -> None:
+    # Regression: after a redirect away from the requested app, the success
+    # area of that other app was reported as already_on_wishlist.
+    page = signed_in_store_page(wishlisted=True, url=landed_url)
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_app_page_mismatch"
+    assert page.clicked == []
+
+
+def test_unwishlisted_game_on_another_app_page_is_not_clicked() -> None:
+    page = signed_in_store_page(
+        url="https://store.steampowered.com/app/1948450/",
+        after_click={ADD_AREA: False, ADD_LINK: False, SUCCESS_AREA: True},
+    )
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_app_page_mismatch"
+    assert page.clicked == []
+
+
 def test_unavailable_store_page_requires_user_action() -> None:
     page = FakeSteamPage({"#account_pulldown": True, "#error_box": True})
 
@@ -299,6 +412,7 @@ def test_store_diagnostic_reports_markers_without_query_string() -> None:
     assert "redir" not in diagnostic
     assert "account_menu=visible" in diagnostic
     assert "wishlist_add=visible" in diagnostic
+    assert "wishlist_add_link=visible" in diagnostic
     assert "wishlist_success=hidden" in diagnostic
     assert "wishlist_sign_in_prompt=absent" in diagnostic
     assert "already_owned=absent" in diagnostic
