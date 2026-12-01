@@ -80,10 +80,20 @@ Playwright 1.65.2, локальный Chromium, синтетический DOM �
 `FAILED: not_verified_after_check` при ошибке сети. Во всех вариантах был
 ровно один клик.
 
+Замеры сделаны до окна `settle_ms` (ревью PR #61). Теперь
+`FAILED: not_verified_after_check` наступает ещё через `settle_ms` после
+окончания проверки; `SUCCESS` — как только появился признак успеха.
+
 Новый способ: признаки строки читаются через
 `row.locator("*").evaluate_all(...)` с нативным `Element.matches`. Он видит
-классы предков строки, а видимость определяет так же, как источник 4. Если
-строка пуста, ответ `false` приходит сразу, без автоожидания Playwright.
+классы предков строки. Если строка пуста, ответ `false` приходит сразу, без
+автоожидания Playwright.
+
+Видимость признака определяется по правилу Playwright (как его `:visible`):
+`checkVisibility()`, вычисленный `visibility: visible` и непустой
+`getBoundingClientRect()`. Правило источника 4
+(`offsetWidth || offsetHeight || getClientRects().length`) считало видимым
+элемент с `visibility: hidden`; это найдено при ревью PR #61 (см. ниже).
 
 ## Что реализовано
 
@@ -91,21 +101,32 @@ Playwright 1.65.2, локальный Chromium, синтетический DOM �
 Интерфейс прежний; у `GiveeVerificationResult` добавлено поле
 `reason` (по умолчанию `""`).
 
+Обозначения в таблице: «признак успеха» — видимый
+`.event-action-buttons .btn-success`; «непроверенная кнопка» — видимая
+`.event-action-buttons .glyphicon-refresh` вне `.btn-success`
+(`UNVERIFIED_CONTROL_SELECTOR`). Окно `settle_ms` (по умолчанию 3000 мс)
+начинается, когда индикатор проверки исчез или появился признак успеха, и
+сбрасывается, если проверка снова идёт.
+
 | Состояние строки задания | Статус | `reason` | Клик |
 |---|---|---|---|
 | URL содержит `/account/auth` | `NEEDS_USER_ACTION` | `givee_login_required` | нет |
-| в строке виден `.event-action-buttons .btn-success` | `SUCCESS` | `already_verified` | нет |
+| признак успеха без непроверенной кнопки | `SUCCESS` | `already_verified` | нет |
+| признак успеха и непроверенная кнопка одновременно | `NEEDS_USER_ACTION` | `verification_state_ambiguous` | нет |
 | в строке есть `.event-action-buttons a[href*="/account/auth"]` | `NEEDS_USER_ACTION` | `givee_login_required` | нет |
 | проверка уже идёт | ждать результата | — | нет |
 | нет видимой кнопки `.glyphicon-refresh` | `NEEDS_USER_ACTION` | `verification_control_missing` | нет |
 | больше одной видимой кнопки | `NEEDS_USER_ACTION` | `verification_control_ambiguous` | нет |
-| клик → проверка закончилась → `.btn-success` | `SUCCESS` | `verified_after_check` | 1 |
-| клик → проверка закончилась без `.btn-success` | `FAILED` | `not_verified_after_check` | 1 |
+| клик → признак успеха без непроверенной кнопки | `SUCCESS` | `verified_after_check` | 1 |
+| клик → к концу `settle_ms` видна только непроверенная кнопка | `FAILED` | `not_verified_after_check` | 1 |
+| клик → к концу `settle_ms` видны признак успеха и непроверенная кнопка | `NEEDS_USER_ACTION` | `verification_state_ambiguous` | 1 |
+| клик → к концу `settle_ms` нет ни признака, ни кнопки | `NEEDS_USER_ACTION` | `result_unrecognized` | 1 |
 | клик → проверка не закончилась за `timeout_ms` | `NEEDS_USER_ACTION` | `checking_timeout` | 1 |
 | клик → за `timeout_ms` нет ни проверки, ни успеха | `NEEDS_USER_ACTION` | `result_not_shown` | 1 |
-| CAPTCHA не решена провайдером | `FAILED` | `captcha_failed` | 1 |
+| CAPTCHA после клика не решена провайдером | `NEEDS_USER_ACTION` | `captcha_failed` | 1 |
 | CAPTCHA требует настройки или ручного действия | `NEEDS_USER_ACTION` | `captcha_requires_user_action` | 1 |
-| ошибка Playwright | `FAILED` | `browser_error:<тип>` | в сообщении: `no`, `unknown` или `yes` |
+| ошибка Playwright до клика | `FAILED` | `browser_error:<тип>` | нет, в сообщении `no` |
+| ошибка Playwright во время или после клика | `NEEDS_USER_ACTION` | `browser_error:<тип>` | в сообщении `unknown` или `yes` |
 | задачи нет в переданном списке | `FAILED` | `task_not_in_task_list` | нет |
 | строка задачи не найдена | `FAILED` | `task_row_not_found` | нет |
 
@@ -113,20 +134,26 @@ Playwright 1.65.2, локальный Chromium, синтетический DOM �
 
 - `VERIFIED` — `already_verified`, `verified_after_check`;
 - `NOT_VERIFIED` — `not_verified_after_check`;
-- `UNKNOWN` — `checking_timeout`, `result_not_shown`, отдаются как
-  `NEEDS_USER_ACTION`.
+- `UNKNOWN` — `checking_timeout`, `result_not_shown`, `result_unrecognized`,
+  `verification_state_ambiguous`, `captcha_failed` и ошибка браузера после
+  клика; отдаются как `NEEDS_USER_ACTION`.
 
 Правила:
 
-- строка выбирается по описанию задачи и её порядковому номеру среди задач с
-  тем же описанием, поэтому повторяющиеся Wishlist-строки различаются;
+- строки ищутся фильтром Playwright `has_text` — подстрока без учёта регистра
+  и лишних пробелов. Порядковый номер считается по тому же правилу среди
+  задач, чьё описание содержит описание искомой. Поэтому повторяющиеся
+  Wishlist-строки различаются, а строка с более длинным описанием
+  («… and follow the developer») не сдвигает номер;
 - признаки соседних строк и элементов вне строки не учитываются;
 - клик выполняется не более одного раза. При неизвестном результате проверка
   не повторяется, сообщение содержит «not repeated»;
+- `checking_grace_ms` — только пауза после клика перед первым опросом;
 - текст ошибки Playwright не выводится: в нём может быть разметка страницы
   или URL;
 - `verify_all()` (`--event-url`) пропускает уже подтверждённые строки и строки
-  без кнопки и останавливается на первом неуспехе.
+  без кнопки и останавливается на первом неуспехе, в том числе на
+  неоднозначной строке.
 
 Изменение поведения: если кнопки нет, раньше возвращался `SKIPPED`. Цикл
 передавал этот статус дальше, и CLI завершался с кодом 0, хотя задача не
@@ -139,13 +166,14 @@ Playwright 1.65.2, локальный Chromium, синтетический DOM �
 дошедшей до проверки Givee, включая успешные:
 
 ```text
-Givee task row diagnostic 1515:3: url=givee.test/en/event/1515; row=1/1; controls=[button.btn.btn-xs.btn-default[data-type=steam.game.wishlist]]; checking=absent; verified_marker=absent; auth_control=absent; data_result=absent
+Givee task row diagnostic 1515:3: url=givee.test/en/event/1515; row=1/1; controls=[button.btn.btn-xs.btn-default[data-type=steam.game.wishlist]]; checking=absent; verified_marker=absent; unverified_control=visible; auth_control=absent; data_result=absent
 ```
 
 Пример получен на синтетической странице теста (`givee.test`), до проверки.
 В строке только host/path, тег,
 CSS-классы и `data-type` кнопок (не больше шести) и состояния признаков:
-`absent`, `visible` или `hidden`. Текст строк, ссылки, query и значение
+`absent`, `visible` или `hidden`. `unverified_control` — непроверенная
+кнопка из таблицы выше. Текст строк, ссылки, query и значение
 `data-result` не выводятся.
 
 `--history-db PATH` (только вместе с `--wishlist-cycle-event-url`) добавляет
@@ -162,24 +190,46 @@ CSS-классы и `data-type` кнопок (не больше шести) и �
 - Не реализованы: запись намерения до клика (АРХИТЕКТУРА §8), таблицы
   `task_attempts` и `audit_log`. История не блокирует повторный запуск:
   источник истины — состояние строки на странице.
+- Ошибка SQLite при записи не прерывает runner: печатается
+  `Verification history was not fully saved: <тип>: <сообщение>.`, затем
+  обычный итог цикла. Записи, сделанные до ошибки, остаются.
 
 `--verification-trace-path` теперь сохраняет также обмен с путём,
 оканчивающимся на `/event/check`, любым методом. Исторический
 `POST /action/check/…` сохраняется как раньше. В файле остаётся последний
-обмен; правила редакции прежние.
+обмен. Правила редакции:
+
+- в JSON и в форме `key=value` значения ключей, содержащих `token`, `secret`,
+  `password`, `cookie`, `csrf`, `captcha`, `session` или `result`, заменяются
+  на `[REDACTED]`; `result` — значение для `data-result`;
+- значения с разметкой (`<`) заменяются на `[REDACTED]`;
+- форма разбирается строго, ключи — только `A–Z a–z 0–9 _ . - [ ]`;
+- любое другое тело (HTML, multipart, текст) заменяется на
+  `[REDACTED: N bytes]`;
+- непрочитанный ответ записывается как `[UNAVAILABLE]`.
+
+Прежняя редакция пропускала `_token` в multipart-теле, CSRF из
+`<meta name="csrf-token">` HTML-ответа и значение `result` (найдено при ревью
+PR #61).
 
 ## Что осталось UNKNOWN
 
 1. Как выглядит подтверждённая строка у авторизованного пользователя.
-   `btn-success` — вывод из источников 2–3. Если признак другой, новый код
-   вернёт `FAILED: not_verified_after_check` или
-   `NEEDS_USER_ACTION: verification_control_missing`, но не ложный `SUCCESS`.
+   `btn-success` — вывод из источников 2–3, на авторизованной странице Givee
+   **не наблюдался**. Если признак другой, код вернёт
+   `FAILED: not_verified_after_check`, `NEEDS_USER_ACTION: result_unrecognized`
+   или `NEEDS_USER_ACTION: verification_control_missing`, но не ложный
+   `SUCCESS`. Остаточный риск: если Givee показывает видимый `btn-success` в
+   ячейке кнопок у **невыполненной** задачи и при этом скрывает кнопку
+   проверки, код вернёт `SUCCESS`. Рядом с видимой кнопкой проверки такой
+   признак даёт `verification_state_ambiguous`. Проверяется по
+   `verified_marker` и `unverified_control` в диагностике живого запуска.
 2. Где Givee ставит `event-action-checking`. Код учитывает кнопку, строку и её
    предков.
-3. Есть ли явный признак отказа. Сейчас отказ — «проверка закончилась без
-   `btn-success`». Если Givee завершит неуспешную проверку быстрее интервала
-   опроса (100 мс), её не отличить от отсутствия реакции: результат будет
-   `result_not_shown` после `timeout_ms`.
+3. Есть ли явный признак отказа. Сейчас отказ — «через `settle_ms` после
+   окончания проверки видна только непроверенная кнопка». Если Givee завершит
+   неуспешную проверку быстрее интервала опроса (100 мс), её не отличить от
+   отсутствия реакции: результат будет `result_not_shown` после `timeout_ms`.
 4. Метод, тело и ответ `/ru/event/check`; вызывает ли его кнопка проверки.
 5. Куда текущий Givee ставит `data-result`.
 6. Проверяет ли Givee строки сам при загрузке страницы.
@@ -187,6 +237,39 @@ CSS-классы и `data-type` кнопок (не больше шести) и �
    результат #1515 (18.11.2026, `11e13e5`) получен до подключения полного
    цикла (`7ca9b5a`), поэтому о них ничего не говорит.
 8. Смысл и расположение `label-success` в строках.
+9. Сколько Givee перекрашивает строку после проверки. `settle_ms` = 3000 мс
+   выбрано с запасом, без наблюдений.
+10. Перестраивает ли Givee таблицу во время проверки. Строка ищется заново
+    при каждом опросе по описанию и порядковому номеру.
+11. Соответствуют ли строки, найденные `has_text`, задачам парсера один к
+    одному и по порядку. Нарушится, если текст задачи встречается в другой
+    ячейке строки или в строке, которую парсер не считает задачей.
+    `task_id` позиционный: `1515:3` — третья задача в списке.
+
+Известное ограничение (не UNKNOWN): в режиме `--wishlist-cycle-event-url`
+верификатор Givee создаётся с умолчаниями `timeout_ms=30000` и
+`settle_ms=3000`. `--timeout-ms` задаёт только ожидание входа в Givee и Steam.
+Проверка дольше 30 секунд даст `NEEDS_USER_ACTION: checking_timeout`.
+
+## Ревью PR #61 (01.12.2026)
+
+Дефекты найдены чтением кода и подтверждены тестами: каждый регрессионный
+тест ниже падает на коде `294aeb5` и проходит после исправления.
+
+| № | Дефект | Последствие | Исправление | Тесты |
+|---|--------|-------------|-------------|-------|
+| 1 | видимость по `offsetWidth`/`getClientRects()` | скрытый (`visibility: hidden`) `btn-success` давал ложный `SUCCESS: already_verified` | правило Playwright | `test_hidden_success_marker_is_not_taken_as_verified` (Chromium) |
+| 2 | любой `btn-success` в ячейке кнопок считался успехом | ссылка `a.btn-success` рядом с кнопкой проверки давала ложный `SUCCESS` без клика | признак успеха рядом с непроверенной кнопкой → `verification_state_ambiguous` | `test_verified_marker_next_to_check_control_is_not_success`, `test_success_styled_link_next_to_check_control_is_ambiguous` |
+| 3 | после окончания checking одна пауза `checking_grace_ms` (100 мс), затем `FAILED` | поздняя перекраска строки — ложный `FAILED`; строка без признака и без кнопки — угаданный `FAILED` | окно `settle_ms`; `result_unrecognized` | `test_verify_task_waits_for_marker_shown_after_checking_ends`, `test_verify_task_fails_only_after_the_settle_window`, `test_verify_task_does_not_guess_an_unclear_row_after_check`, `test_marker_restyled_after_checking_ends_is_verified` |
+| 4 | ошибка браузера и нерешённая CAPTCHA после клика → `FAILED` | «не выполнено», хотя Givee мог принять проверку | после клика — `NEEDS_USER_ACTION`, до клика — `FAILED` | `test_verify_task_hands_unknown_outcome_after_click_to_user`, `test_verify_task_fails_on_browser_error_before_any_click`, `test_unsolved_captcha_after_click_is_handed_to_user` |
+| 5 | номер строки считался по точному совпадению описания, а строки — по подстроке `has_text` | строка с более длинным описанием сдвигала номер: проверялась чужая строка, возможен ложный `SUCCESS` | номер по тому же правилу, что `has_text` | `test_longer_description_containing_the_task_text_is_not_its_row`, `test_verified_row_containing_the_task_text_is_not_the_task_row` |
+| 6 | редакция trace | `_token` из multipart, CSRF из HTML `<meta>` и `result` попадали в файл | строгий разбор, `result`, размер вместо тела | `test_trace_redacts_givee_result_values`, `test_trace_redacts_markup_inside_json`, `test_trace_replaces_unparsed_bodies_with_their_size`, `test_trace_capture_writes_no_secret_from_check_exchange` |
+| 7 | `sqlite3.Error` при записи истории не перехватывался | исключение после реальной проверки скрывало её итог | предупреждение, итог цикла печатается | `test_givee_history_error_is_reported_without_hiding_the_cycle` |
+
+Проверено без изменений: SQLite-история пишет только идентификаторы и коды
+результатов; `account_key` разделяет аккаунты (`vault:<id>` или хеш пути
+профиля); диагностика строки не выводит текст, ссылки, query и
+`data-result`; клик в каждом сценарии не больше одного.
 
 ## Как проверить вживую
 
@@ -207,8 +290,12 @@ python -m givee_collector.givee_verification_runner `
 
 - итоговую строку результата;
 - все строки `Givee task row diagnostic …` и `Steam store diagnostic …`, если
-  есть;
-- что видно в строке задания на странице Givee: цвет и вид кнопки.
+  есть; особенно значения `verified_marker` и `unverified_control`;
+- что видно в строке задания на странице Givee до и после проверки: цвет и
+  вид кнопки, есть ли иконка обновления.
+
+Если результат `verification_state_ambiguous` или `result_unrecognized`,
+повторно запускать не нужно: сначала прислать диагностику и описание строки.
 
 Не присылать cookies, содержимое профиля, значения `data-result` и скриншоты
 с именем аккаунта. Файл trace перед отправкой просмотреть: известные
