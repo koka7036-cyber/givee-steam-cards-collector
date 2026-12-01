@@ -200,7 +200,11 @@ class VaultCore:
             raise VaultIntegrityError("invalid vault file") from exc
         if not isinstance(payload, dict):
             raise VaultIntegrityError("invalid vault file")
-        if payload.get("format") != "givee-vault" or payload.get("version") != 1:
+        if (
+            payload.get("format") != "givee-vault"
+            or type(payload.get("version")) is not int
+            or payload.get("version") != 1
+        ):
             raise VaultIntegrityError("unsupported vault format")
 
         raw_envelope = payload.get("envelope")
