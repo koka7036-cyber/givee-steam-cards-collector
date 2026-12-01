@@ -1,9 +1,12 @@
 import asyncio
+
+import pytest
 from playwright.async_api import async_playwright
 
 from givee_collector.givee_client import GiveeClient
 
 
+@pytest.mark.integration
 def test_givee_public_read_only_cycle() -> None:
     asyncio.run(_test_givee_public_read_only_cycle())
 
