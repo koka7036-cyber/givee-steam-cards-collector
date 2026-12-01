@@ -381,6 +381,11 @@ CODE + TESTS + SAFE RUNNER + CI PASS
 - обычная отправка #submitEventActions;
 - консервативная классификация результата: SUCCESS только при HTTP-ответе без ошибки и явном .alert-success; иначе NEEDS_USER_ACTION/FAILED.
 
+*Историческое: правило `.alert-success` не опиралось на наблюдение страницы
+результата. С 01.12.2026 (#66) шаг награды никогда не возвращает `SUCCESS`,
+CAPTCHA решается только внутри `#event-form` — см. раздел «01.12.2026 — шаг
+награды: защита от повторной отправки и CAPTCHA формы (#66)».*
+
 Проверенный внешний API-контракт 2Captcha:
 - POST https://api.2captcha.com/createTask;
 - POST https://api.2captcha.com/getTaskResult;
@@ -702,8 +707,8 @@ email выполнялись, затем цикл останавливался �
 | `precondition` | вход в Givee или Steam, CAPTCHA входа, загрузка страницы события | не выполнялись |
 | `eligibility` | событие этим циклом не выполнить: нет AppID, нет Wishlist, задача без поддержки, нет задач, не прочитана цель Wishlist | не выполнялись |
 | `tasks` | выполнение или проверка задач | возможны |
-| `reward` | запрошено получение награды (`--claim-reward`) | выполнялись |
-| `complete` | все задачи подтверждены Givee, награда не запрашивалась | выполнялись |
+| `reward` | форма награды могла быть отправлена: стадия ставится прямо перед кликом по `#submitEventActions` (#66) | выполнялись |
+| `complete` | все задачи подтверждены Givee; форма награды не отправлялась | выполнялись |
 
 `reason` — машинный код, без текста страницы и путей:
 
@@ -713,7 +718,8 @@ email выполнялись, затем цикл останавливался �
   `steam_app_not_resolved`, `wishlist_task_not_found`,
   `steam_login_required`, `steam_login_timeout`, `steam_login_captcha_failed`,
   `steam_login_captcha_requires_user_action`, `steam_store_login_required`,
-  `steam_store_login_timeout`, `reward_results_incomplete`. Статус у всех —
+  `steam_store_login_timeout`, `reward_results_incomplete`,
+  `reward_already_attempted` (#66). Статус у всех —
   `NEEDS_USER_ACTION`, как и раньше;
 - блокер цикла: `no_tasks_found`, `required_task_not_supported:…`,
   `steam_context_missing:…`, `wishlist_target_unresolved:…`;
@@ -722,7 +728,9 @@ email выполнялись, затем цикл останавливался �
 - остановка на задаче: `steam:<код обработчика Steam>` или
   `givee:<код верификатора Givee>`;
 - успех без награды: `all_supported_required_tasks_completed`;
-- награда: `givee_reward:http_<код ответа>` или `givee_reward:no_response`;
+- награда: `givee_reward:http_<код ответа>` или `givee_reward:no_response`
+  (форма отправлена), `givee_reward:not_submitted` (форма не отправлена,
+  #66);
 - непредвиденное исключение: до действий (`precondition`, `eligibility`) —
   `FAILED: unexpected_error:<тип>`; после возможных действий —
   `NEEDS_USER_ACTION: unexpected_error_after_action:<тип>`. Раньше исключение
@@ -877,7 +885,7 @@ auto-режим мог снова выбрать событие.
 | Когда | `status` | `stage` | `reason` |
 |-------|----------|---------|----------|
 | после всех проверок и разрешения целей Wishlist, до первого клика Steam или Givee | `NEEDS_USER_ACTION` | `tasks` | `intent:tasks_started` |
-| перед шагом награды (`--claim-reward`) | `NEEDS_USER_ACTION` | `reward` | `intent:reward_started` |
+| прямо перед кликом по кнопке формы награды (`--claim-reward`), после проверок формы, CAPTCHA и поля `actions` (#66; до #66 — до сбора `data-result`) | `NEEDS_USER_ACTION` | `reward` | `intent:reward_started` |
 
 Обычный запуск дописывает после неё строку итога. Если последняя строка
 события — намерение, запуск был прерван: состояние Givee и Steam нужно
@@ -983,3 +991,77 @@ Wishlist) вместо 2792610.
   `Live tests` (#67).
 
 `STEAM_WISHLIST` остаётся `PARTIALLY_SUPPORTED`. MVP не завершён.
+
+## 01.12.2026 — шаг награды: защита от повторной отправки и CAPTCHA формы (#66)
+
+Ветка `feat/mvp-single-event-cycle-2026-12-01` (PR #63), коммит `223f4b4`.
+Givee и Steam из среды агента недоступны; проверено офлайн-тестами.
+Источники, полная таблица дефектов и инструкция живого шага —
+[`docs/исследования/НАГРАДА-GIVEE-2026-12-01.md`](../исследования/НАГРАДА-GIVEE-2026-12-01.md).
+
+### Исследование
+
+Ни одна найденная публичная реализация (GiveawayCompanion `421473ce`,
+HCLonely/auto-task `567bdb32`, Saulios/RedditSteamGameInfo) не получает
+награду Givee. Наблюдения проекта противоречат друг другу: форма
+`#event-form` в HTML (17.11), та же форма в модальном шаблоне
+`tmpl-event-form-modal` (13.11), переменная `/ru/event/claim_reward` в v2
+(17.11). Какой путь использует авторизованная страница — UNKNOWN. Страница
+после отправки формы не наблюдалась ни разу.
+
+### Дефекты и исправления
+
+1. **Повторная отправка.** Повторный `--claim-reward` снова отправлял форму.
+   Теперь `--claim-reward` требует `--history-db`, а если у аккаунта по
+   событию есть строка стадии `reward`, цикл до запуска браузера возвращает
+   `NEEDS_USER_ACTION: reward_already_attempted` (стадия `precondition`).
+2. **Стадия `reward`.** Ставилась до сбора `data-result`. Теперь — хуком
+   `before_submit` прямо перед кликом, поэтому «стадия `reward`» означает
+   «форма могла уйти». Форма не ушла — стадия `complete`, `reason`
+   `givee_reward:not_submitted` или `reward_results_incomplete`.
+3. **Ложный `SUCCESS`.** Был при HTTP < 400 и видимом `.alert-success`.
+   Теперь после клика: нет загрузки страницы — `NEEDS_USER_ACTION`; HTTP ≥ 400
+   — `FAILED`; иначе `NEEDS_USER_ACTION` с кодом HTTP, путём страницы и
+   классами видимых `.alert` (текст не выводится). `GiveeRewardResult`
+   получил поле `submitted`.
+4. **CAPTCHA не той формы.** Решалась первая CAPTCHA страницы, в том числе
+   reCAPTCHA входа. Теперь `solve_form_hcaptcha` решает только ровно один
+   `#event-form .h-captcha[data-sitekey]`.
+5. **Токен вне формы.** `textarea` создавались в `document.body`, и
+   `h-captcha-response` не уходил с формой. Теперь поля ищутся и создаются
+   внутри `#event-form`; если форма исчезла во время решения —
+   `NEEDS_USER_ACTION` без клика.
+6. **Нет ключа 2Captcha.** Давало `FAILED`, теперь `NEEDS_USER_ACTION`.
+
+`solve_page_captcha` (вход Givee и Steam, проверка задач) не изменился.
+
+### Тесты
+
+- `python -m pytest`: 300 passed, 6 deselected (live-тесты).
+- Chromium: 25 passed. Новый `tests/test_givee_reward_browser.py` (2 теста)
+  отправляет синтетическую форму на локальный сервер и проверяет POST: в нём
+  есть `actions` и `h-captcha-response`; reCAPTCHA входа провайдеру не
+  передаётся. Оба теста падают на `31ae6a6` по поведению.
+- `tests/test_givee_reward.py` (9 тестов) переписан под новый контракт;
+  новые тесты runner — 9 случаев, из них 6 падают на `31ae6a6` (остальные —
+  границы guard'а: форма не уходила, другой аккаунт, запуск без
+  `--claim-reward`).
+
+### UNKNOWN
+
+- путь награды авторизованной страницы: форма в DOM, модальный шаблон или
+  `/ru/event/claim_reward`;
+- что делает клик `#submitEventActions` в v2. Если он открывает модальное
+  окно, загрузки страницы не будет и шаг вернёт
+  `NEEDS_USER_ACTION: givee_reward:no_response`;
+- ответ на `POST /event/enter/{id}`, идемпотентность, признак выданного
+  ключа;
+- есть ли `data-result` у подтверждённых строк после перезагрузки страницы.
+
+Шаг награды не подтверждён на реальном сайте. `STEAM_WISHLIST` остаётся
+`PARTIALLY_SUPPORTED`. MVP не завершён.
+
+### Следующий шаг
+
+Один живой шаг `--claim-reward` выполняет владелец после #57 — Issue #69.
+До наблюдения страницы результата шаг награды `SUCCESS` не возвращает.
