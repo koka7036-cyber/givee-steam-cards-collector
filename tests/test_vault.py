@@ -102,6 +102,50 @@ def test_persistent_vault_rejects_wrong_password(tmp_path) -> None:
         VaultCore.load_from(path, "wrong-password")
 
 
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "not-json",
+        "[]",
+        '{"format":"givee-vault","version":1,"envelope":[]}',
+    ],
+)
+def test_persistent_vault_rejects_malformed_file_structure(tmp_path, contents) -> None:
+    path = tmp_path / "vault.json"
+    path.write_text(contents, encoding="utf-8")
+
+    with pytest.raises(VaultIntegrityError):
+        VaultCore.load_from(path, "master-password")
+
+
+def test_persistent_vault_rejects_malformed_object_index(tmp_path) -> None:
+    vault = VaultCore.create("master-password")
+    vault.import_mafile(SYNTHETIC_MAFILE, steam_id64="76561198000000000")
+    path = tmp_path / "vault.json"
+    vault.save_to(path)
+
+    payload = __import__("json").loads(path.read_text(encoding="utf-8"))
+    object_id = next(iter(payload["objects"]))
+    payload["objects"][object_id]["revision"] = "invalid"
+    path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+
+    with pytest.raises(VaultIntegrityError):
+        VaultCore.load_from(path, "master-password")
+
+
+def test_persistent_vault_rejects_boolean_format_version(tmp_path) -> None:
+    vault = VaultCore.create("master-password")
+    path = tmp_path / "vault.json"
+    vault.save_to(path)
+
+    payload = __import__("json").loads(path.read_text(encoding="utf-8"))
+    payload["version"] = True
+    path.write_text(__import__("json").dumps(payload), encoding="utf-8")
+
+    with pytest.raises(VaultIntegrityError):
+        VaultCore.load_from(path, "master-password")
+
+
 def test_persistent_vault_detects_missing_object(tmp_path) -> None:
     vault = VaultCore.create("master-password")
     vault.import_mafile(SYNTHETIC_MAFILE, steam_id64="76561198000000000")
