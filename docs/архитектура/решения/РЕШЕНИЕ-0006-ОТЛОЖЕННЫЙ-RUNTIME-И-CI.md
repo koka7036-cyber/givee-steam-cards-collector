@@ -25,5 +25,7 @@
   `pyproject.toml`: `requires-python = ">=3.15,<3.16"`, зависимости
   `cryptography`, `httpx`, `playwright`; для разработки — `pytest`.
 - Формальное решение о стеке с таблицей сравнения вариантов и проверкой
-  лицензий не оформлено — Issue #5. Windows runner и проверка DPAPI в CI не
-  настроены.
+  лицензий в `main` не оформлено — Issue #5. Черновик — PR #26
+  (`docs/architecture/TECH_STACK.md`, базовая версия Python 3.13), не
+  объединён; фактическая версия CI — 3.15.1. Windows runner и проверка DPAPI
+  в CI не настроены.
