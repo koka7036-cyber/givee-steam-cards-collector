@@ -10,6 +10,7 @@ Every Steam Store selector used here is backed by public evidence recorded in
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from urllib.parse import urlparse
@@ -30,6 +31,7 @@ _STEAM_STORE_LOGGED_IN_SELECTOR = "#account_pulldown"
 _STEAM_AGE_GATE_SELECTOR = "#app_agegate"
 _STEAM_STORE_ERROR_SELECTOR = "#error_box"
 _STEAM_ALREADY_OWNED_SELECTOR = ".game_area_already_owned"
+_STEAM_APP_PAGE_PATH = re.compile(r"/(?:agecheck/)?app/([0-9]+)(?:/.*)?", re.DOTALL)
 _STEAM_WISHLIST_AREA_SELECTOR = "#add_to_wishlist_area"
 # The control is the AddToWishlist link inside the app's own wishlist area.
 _STEAM_WISHLIST_LINK_SELECTOR = (
@@ -136,6 +138,23 @@ class _AmbiguousSteamControl(Exception):
     """A selector that must identify one control matched several elements."""
 
 
+def _is_target_app_page(url: str, context: SteamWishlistTaskContext) -> bool:
+    """Return whether ``url`` is the context app's page or its age check.
+
+    The host must stay the one of ``context.store_url``; Steam's age check for
+    the app lives at ``/agecheck/app/<appid>/``.
+    """
+    try:
+        current = urlparse(url)
+        expected = urlparse(context.store_url)
+    except ValueError:
+        return False
+    if current.netloc.lower() != expected.netloc.lower():
+        return False
+    match = _STEAM_APP_PAGE_PATH.fullmatch(current.path)
+    return match is not None and int(match.group(1)) == context.app_id
+
+
 class SteamWishlistHandler:
     """Move one Steam game to the wishlist and verify the Steam-side state."""
 
@@ -196,6 +215,15 @@ class SteamWishlistHandler:
                     task_id=task.task_id,
                     status="NEEDS_USER_ACTION",
                     reason="steam_login_required",
+                )
+
+            # A redirect to another app or the store front would make the
+            # wishlist markers below describe a different app.
+            if not _is_target_app_page(page.url, context):
+                return TaskExecutionResult(
+                    task_id=task.task_id,
+                    status="NEEDS_USER_ACTION",
+                    reason="steam_app_page_mismatch",
                 )
 
             if await self._first_visible(page, self._WISHLIST_SUCCESS_SELECTORS):

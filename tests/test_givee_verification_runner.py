@@ -600,6 +600,18 @@ def _givee(status: str, reason: str) -> GiveeVerificationResult:
         (
             GiveeTaskCycleResult(
                 "NEEDS_USER_ACTION",
+                (),
+                (),
+                "wishlist_target_unresolved:1515:3:target_link_unrecognized",
+            ),
+            (
+                "eligibility",
+                "wishlist_target_unresolved:1515:3:target_link_unrecognized",
+            ),
+        ),
+        (
+            GiveeTaskCycleResult(
+                "NEEDS_USER_ACTION",
                 (TaskExecutionResult("1515:3", "NEEDS_USER_ACTION", "wishlist_control_not_available"),),
                 (_givee("SUCCESS", "already_verified"),),
                 "steam_stage:wishlist_control_not_available",

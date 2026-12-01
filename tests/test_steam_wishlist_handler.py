@@ -346,6 +346,41 @@ def test_age_gate_is_left_to_the_user(url: str, elements: dict[str, bool]) -> No
     assert page.clicked == []
 
 
+@pytest.mark.parametrize(
+    "landed_url",
+    [
+        "https://store.steampowered.com/app/1948450/Other_Game/",
+        "https://store.steampowered.com/agecheck/app/1948450/",
+        "https://store.steampowered.com/",
+        "https://store.steampowered.com/app/50804100/",
+        "https://store.steampowered.com.evil.test/app/5080410/",
+    ],
+)
+def test_wishlist_markers_of_another_page_are_not_trusted(landed_url: str) -> None:
+    # Regression: after a redirect away from the requested app, the success
+    # area of that other app was reported as already_on_wishlist.
+    page = signed_in_store_page(wishlisted=True, url=landed_url)
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_app_page_mismatch"
+    assert page.clicked == []
+
+
+def test_unwishlisted_game_on_another_app_page_is_not_clicked() -> None:
+    page = signed_in_store_page(
+        url="https://store.steampowered.com/app/1948450/",
+        after_click={ADD_AREA: False, ADD_LINK: False, SUCCESS_AREA: True},
+    )
+
+    result = run_handler(page)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "steam_app_page_mismatch"
+    assert page.clicked == []
+
+
 def test_unavailable_store_page_requires_user_action() -> None:
     page = FakeSteamPage({"#account_pulldown": True, "#error_box": True})
 

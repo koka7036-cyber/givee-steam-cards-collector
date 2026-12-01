@@ -26,6 +26,7 @@ PAGE_TEMPLATE = """<!doctype html>
 .invisible { visibility: hidden; }
 </style>
 </head><body>
+<h1><a href="https://store.steampowered.com/app/5080410/">Reward game</a></h1>
 <div class="event-actions"><table><tbody>
 <tr>
   <td class="event-action-icon"><i class="fa fa-envelope"></i></td>
@@ -198,6 +199,7 @@ def test_row_diagnostic_reports_markers_without_text_links_or_results() -> None:
     assert before == (
         "url=givee.test/en/event/1515; row=1/1; "
         "controls=[button.btn.btn-xs.btn-default[data-type=steam.game.wishlist]]; "
+        "label_links=[steam_app]; "
         "checking=absent; verified_marker=absent; unverified_control=visible; "
         "auth_control=absent; data_result=absent"
     )
@@ -298,3 +300,123 @@ def test_verified_row_containing_the_task_text_is_not_the_task_row() -> None:
     assert (result.status, result.reason) == ("FAILED", "not_verified_after_check")
     assert clicks == {"steam.game.wishlist": 1}
     assert len(requests) == 1
+
+
+def _wishlist_row(label_html: str) -> str:
+    return f"""<tr>
+  <td class="event-action-icon"><i class="fa fa-steam"></i></td>
+  <td class="event-action-label">{label_html}</td>
+  <td class="event-action-buttons">
+    <button type="button" class="btn btn-xs btn-default" data-type="steam.game.wishlist">
+      <i class="glyphicon glyphicon-refresh"></i></button>
+  </td>
+</tr>"""
+
+
+def _read_targets(*tasks_to_read: GiveeTask, tasks: tuple[GiveeTask, ...]):
+    async def scenario(page, verifier):
+        targets = [await verifier.steam_app_target(task, tasks) for task in tasks_to_read]
+        diagnostics = [
+            await verifier.describe_task_row(task, tasks) for task in tasks_to_read
+        ]
+        return targets, diagnostics, await page.evaluate("window.clicks"), page.url
+
+    return scenario
+
+
+def test_wishlist_target_is_read_from_each_task_row_not_the_reward_link() -> None:
+    # Regression: every Wishlist task targeted the first Steam store link of
+    # the page, i.e. the reward game (5080410 here).
+    attribute_row = GiveeTask(
+        task_id="1515:2",
+        type="STEAM_WISHLIST",
+        target="steam_game",
+        parameters=(),
+        required=True,
+        status="DISCOVERED",
+        source_description="Wishlist this game on Steam store",
+    )
+    tasks = (EMAIL_TASK, attribute_row, WISHLIST_TASK)
+
+    (targets, diagnostics, clicks, url), requests = asyncio.run(
+        _with_givee_page(
+            _read_targets(attribute_row, WISHLIST_TASK, tasks=tasks),
+            check_succeeds=True,
+            extra_rows=_wishlist_row(
+                '<a href="#" class="pseudo" data-steam-wishlist-appid="4529690">'
+                "Wishlist this game on Steam store</a>"
+            ),
+        )
+    )
+
+    assert [(item.app_id, item.reason) for item in targets] == [
+        (4529690, "resolved"),
+        (1, "resolved"),
+    ]
+    assert "label_links=[appid_attr+pseudo]" in diagnostics[0]
+    assert "label_links=[steam_app]" in diagnostics[1]
+    assert (clicks, requests, url) == ({}, [], EVENT_URL)
+
+
+@pytest.mark.parametrize(
+    ("label_html", "expected_reason", "expected_links"),
+    [
+        (
+            '<a href="https://givee.test/en/go/private-token">Wishlist the sponsor game</a>',
+            "target_link_unrecognized",
+            "[other:givee.test]",
+        ),
+        (
+            '<a href="https://store.steampowered.com.evil.test/app/10/">'
+            "Wishlist the sponsor game</a>",
+            "target_link_unrecognized",
+            "[other:store.steampowered.com.evil.test]",
+        ),
+        (
+            '<a href="#" data-steam-wishlist-appid="10abc">Wishlist the sponsor game</a>',
+            "target_link_unrecognized",
+            "[appid_attr_invalid+pseudo]",
+        ),
+        (
+            '<a href="https://store.steampowered.com/app/10/">Wishlist the sponsor game</a>'
+            ' <a href="#" data-steam-wishlist-appid="20">and this</a>',
+            "target_ambiguous",
+            "[steam_app, appid_attr+pseudo]",
+        ),
+        (
+            '<a href="https://store.steampowered.com/app/10/">Wishlist the sponsor game</a>'
+            ' <a href="/en/go/private-token">here</a>',
+            "target_ambiguous",
+            "[steam_app, other:relative]",
+        ),
+        ("Wishlist the sponsor game", "target_not_found", "[]"),
+    ],
+)
+def test_wishlist_target_that_cannot_be_read_is_not_guessed_or_followed(
+    label_html: str,
+    expected_reason: str,
+    expected_links: str,
+) -> None:
+    sponsor = GiveeTask(
+        task_id="1515:2",
+        type="STEAM_WISHLIST",
+        target="steam_game",
+        parameters=(),
+        required=True,
+        status="DISCOVERED",
+        source_description="Wishlist the sponsor game",
+    )
+    tasks = (EMAIL_TASK, sponsor, WISHLIST_TASK)
+
+    (targets, diagnostics, clicks, url), requests = asyncio.run(
+        _with_givee_page(
+            _read_targets(sponsor, tasks=tasks),
+            check_succeeds=True,
+            extra_rows=_wishlist_row(label_html),
+        )
+    )
+
+    assert (targets[0].app_id, targets[0].reason) == (None, expected_reason)
+    assert f"label_links={expected_links};" in diagnostics[0]
+    assert "private-token" not in diagnostics[0]
+    assert (clicks, requests, url) == ({}, [], EVENT_URL)

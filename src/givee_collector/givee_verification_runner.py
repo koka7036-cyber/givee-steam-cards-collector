@@ -34,7 +34,6 @@ from .pipeline import DiscoveryPipelineResult, GiveeDiscoveryPipeline
 from .runtime_account import RuntimeAccount, RuntimeAccountError, load_runtime_account
 from .steam_wishlist_cycle import SteamWishlistCycleResult
 from .steam_wishlist_handler import (
-    SteamWishlistTaskContext,
     TaskExecutionResult,
     describe_steam_store_page,
     is_steam_store_logged_in,
@@ -589,6 +588,8 @@ async def _run_wishlist_cycle_in_browser(
 
             task = wishlist_tasks[wishlist_occurrence - 1]
             steam_page = await context.new_page()
+            # The reward page only serves the Steam sign-in check; each
+            # Wishlist task targets the app linked from its own Givee row.
             await steam_page.goto(
                 analysis.steam_store_url, wait_until="domcontentloaded"
             )
@@ -645,12 +646,15 @@ async def _run_wishlist_cycle_in_browser(
                 tasks=tasks,
                 givee_page=givee_page,
                 steam_page=steam_page,
-                steam_context=SteamWishlistTaskContext(
-                    app_id=analysis.steam_app_id,
-                    store_url=analysis.steam_store_url,
-                ),
             )
             progress.stage, progress.reason = _event_cycle_outcome(event_cycle_result)
+            for target_task_id, target_app_id in event_cycle_result.wishlist_targets:
+                print(
+                    f"Wishlist target {target_task_id}: Steam app {target_app_id} "
+                    "(from the task row link)."
+                )
+            if event_cycle_result.reason.startswith("wishlist_target_unresolved:"):
+                await _print_wishlist_row_diagnostics(givee_page, tasks)
             if event_cycle_result.reason.startswith("steam_stage:"):
                 print(
                     "Steam store diagnostic: "
@@ -921,6 +925,20 @@ async def _print_givee_row_diagnostics(
             f"Givee task row diagnostic {task.task_id}: "
             f"{await verifier.describe_task_row(task, tasks)}"
         )
+
+
+async def _print_wishlist_row_diagnostics(
+    page: Page,
+    tasks: tuple[GiveeTask, ...],
+) -> None:
+    """Print safe row markers, including label link kinds, of Wishlist tasks."""
+    verifier = GiveeBrowserVerifier(page)
+    for task in tasks:
+        if task.type == "STEAM_WISHLIST":
+            print(
+                f"Givee task row diagnostic {task.task_id}: "
+                f"{await verifier.describe_task_row(task, tasks)}"
+            )
 
 
 def _givee_result_for_task(

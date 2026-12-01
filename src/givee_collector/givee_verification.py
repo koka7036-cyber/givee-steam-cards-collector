@@ -66,6 +66,12 @@ _ROW_DIAGNOSTIC_SCRIPT = (
                 dataType: element.getAttribute('data-type') || '',
                 visible: visible(element),
             })),
+        labelLinks: elements
+            .filter(element => element.matches(selectors.labelLinks))
+            .map(element => ({
+                href: element.getAttribute('href') || '',
+                appId: element.getAttribute('data-steam-wishlist-appid'),
+            })),
         checking: state(selectors.checking),
         verified: state(selectors.verified),
         unverified: state(selectors.unverified),
@@ -75,7 +81,36 @@ _ROW_DIAGNOSTIC_SCRIPT = (
 }"""
 )
 
+_LABEL_LINKS_SCRIPT = """elements => elements.map(element => ({
+    href: element.getAttribute('href') || '',
+    appId: element.getAttribute('data-steam-wishlist-appid'),
+}))"""
+
 _DIAGNOSTIC_CONTROL_LIMIT = 6
+
+_STEAM_STORE_HOST = "store.steampowered.com"
+_STEAM_APP_ID_PATTERN = re.compile(r"[1-9][0-9]{0,9}")
+_STEAM_STORE_APP_PATH = re.compile(r"/app/([1-9][0-9]{0,9})(?:/.*)?")
+
+
+@dataclass(frozen=True)
+class SteamAppTarget:
+    """Steam app that one task row links to; ``app_id`` is set when resolved.
+
+    ``reason`` is ``resolved`` or a machine code explaining the missing target.
+    """
+
+    app_id: int | None
+    reason: str
+
+
+@dataclass(frozen=True)
+class _LabelLink:
+    """Steam AppIDs and safe kind tokens read from one task label link."""
+
+    app_ids: frozenset[int]
+    kinds: tuple[str, ...]
+    unrecognized: bool
 
 
 @dataclass(frozen=True)
@@ -109,6 +144,9 @@ class GiveeBrowserVerifier:
     )
     # Anonymous visitors get links to the Givee login page instead of checks.
     AUTH_CONTROL_SELECTOR = '.event-action-buttons a[href*="/account/auth"]'
+    # GiveawayCompanion and HCLonely/auto-task read a Wishlist row's target
+    # from its label link: a store app href or data-steam-wishlist-appid.
+    TASK_LABEL_LINK_SELECTOR = ".event-action-label a"
 
     def __init__(
         self,
@@ -223,9 +261,10 @@ class GiveeBrowserVerifier:
     ) -> str:
         """Summarize one task row's verification markers for diagnostics.
 
-        Only tag names, CSS classes, ``data-type`` values and marker states are
-        reported. Row text, links, query strings and ``data-result`` values
-        never reach the output.
+        Only tag names, CSS classes, ``data-type`` values, marker states and
+        label link kinds (with the host of an unrecognized link) are reported.
+        Row text, link paths, query strings and ``data-result`` values never
+        reach the output.
         """
         parsed = urlparse(self._page.url)
         parts = [f"url={parsed.netloc}{parsed.path}"]
@@ -253,6 +292,7 @@ class GiveeBrowserVerifier:
                     "verified": self.TASK_SUCCESS_SELECTOR,
                     "unverified": self.UNVERIFIED_CONTROL_SELECTOR,
                     "auth": self.AUTH_CONTROL_SELECTOR,
+                    "labelLinks": self.TASK_LABEL_LINK_SELECTOR,
                 },
             )
         except Exception as exc:
@@ -263,10 +303,15 @@ class GiveeBrowserVerifier:
             _describe_control(control)
             for control in state["controls"][:_DIAGNOSTIC_CONTROL_LIMIT]
         ]
+        label_links = [
+            "+".join(_read_label_link(link).kinds) or "none"
+            for link in state["labelLinks"][:_DIAGNOSTIC_CONTROL_LIMIT]
+        ]
         parts.extend(
             [
                 f"row={occurrence + 1}/{row_count}",
                 f"controls=[{', '.join(controls)}]",
+                f"label_links=[{', '.join(label_links)}]",
                 f"checking={state['checking']}",
                 f"verified_marker={state['verified']}",
                 f"unverified_control={state['unverified']}",
@@ -275,6 +320,36 @@ class GiveeBrowserVerifier:
             ]
         )
         return "; ".join(parts)
+
+    async def steam_app_target(
+        self,
+        task: GiveeTask,
+        tasks: tuple[GiveeTask, ...],
+    ) -> SteamAppTarget:
+        """Read the Steam app linked from this task's own row; nothing is clicked.
+
+        Only a ``data-steam-wishlist-appid`` attribute or a direct
+        ``https://store.steampowered.com/app/<id>`` href counts. Other links,
+        such as a Givee redirect, are not followed: what following them does on
+        Givee's side is UNKNOWN. The event's reward AppID is never used here.
+        """
+        located = self._task_rows(task, tasks)
+        if located is None:
+            return SteamAppTarget(app_id=None, reason="task_not_in_task_list")
+
+        rows, occurrence = located
+        try:
+            if await rows.count() <= occurrence:
+                return SteamAppTarget(app_id=None, reason="task_row_not_found")
+            links = await rows.nth(occurrence).locator(
+                self.TASK_LABEL_LINK_SELECTOR
+            ).evaluate_all(_LABEL_LINKS_SCRIPT)
+        except PlaywrightError as exc:
+            return SteamAppTarget(
+                app_id=None, reason=f"browser_error:{type(exc).__name__}"
+            )
+
+        return _steam_app_target(_read_label_link(link) for link in links)
 
     def _task_rows(
         self,
@@ -571,6 +646,100 @@ class GiveeBrowserVerifier:
 def _normalize_text(value: str) -> str:
     """Match Playwright's has_text: collapsed whitespace, case-insensitive."""
     return " ".join(value.split()).lower()
+
+
+def _steam_app_target(links) -> SteamAppTarget:
+    """Resolve one AppID from a row's label links, refusing to guess.
+
+    A link that cannot be read next to a resolved one could point to another
+    app, so it makes the target ambiguous instead of being ignored.
+    """
+    app_ids: set[int] = set()
+    unrecognized = False
+    for link in links:
+        app_ids.update(link.app_ids)
+        unrecognized = unrecognized or link.unrecognized
+
+    if len(app_ids) > 1 or (app_ids and unrecognized):
+        return SteamAppTarget(app_id=None, reason="target_ambiguous")
+    if app_ids:
+        return SteamAppTarget(app_id=app_ids.pop(), reason="resolved")
+    if unrecognized:
+        return SteamAppTarget(app_id=None, reason="target_link_unrecognized")
+    return SteamAppTarget(app_id=None, reason="target_not_found")
+
+
+def _read_label_link(link: dict[str, object]) -> _LabelLink:
+    """Classify one label link by its Wishlist attribute and href.
+
+    Kinds: ``appid_attr`` / ``appid_attr_invalid`` for the attribute,
+    ``steam_app`` for a direct store app href, ``pseudo`` for an empty or
+    in-page href and ``other:<host>`` for any other href.
+    """
+    app_ids: set[int] = set()
+    kinds: list[str] = []
+    unrecognized = False
+
+    attribute = link.get("appId")
+    if attribute is not None:
+        app_id = _parse_app_id(str(attribute))
+        if app_id is None:
+            kinds.append("appid_attr_invalid")
+            unrecognized = True
+        else:
+            app_ids.add(app_id)
+            kinds.append("appid_attr")
+
+    href = str(link.get("href") or "").strip()
+    if not href or href.startswith("#"):
+        kinds.append("pseudo")
+    else:
+        app_id = _steam_store_app_id(href)
+        if app_id is None:
+            kinds.append(f"other:{_link_host(href)}")
+            unrecognized = True
+        else:
+            app_ids.add(app_id)
+            kinds.append("steam_app")
+
+    return _LabelLink(
+        app_ids=frozenset(app_ids),
+        kinds=tuple(kinds),
+        unrecognized=unrecognized,
+    )
+
+
+def _parse_app_id(value: str) -> int | None:
+    match = _STEAM_APP_ID_PATTERN.fullmatch(value.strip())
+    return int(match.group(0)) if match else None
+
+
+def _steam_store_app_id(href: str) -> int | None:
+    """Return the AppID of a direct Steam Store app link, else None."""
+    try:
+        parsed = urlparse(href)
+    except ValueError:
+        return None
+    if parsed.scheme.lower() not in {"http", "https"}:
+        return None
+    if parsed.netloc.lower() != _STEAM_STORE_HOST:
+        return None
+    match = _STEAM_STORE_APP_PATH.fullmatch(parsed.path)
+    return int(match.group(1)) if match else None
+
+
+def _link_host(href: str) -> str:
+    """Return a safe host token of a link; paths and queries are dropped."""
+    try:
+        parsed = urlparse(href)
+    except ValueError:
+        return "invalid"
+    host = parsed.netloc.rsplit("@", 1)[-1].lower()
+    if host:
+        return _safe_token(host) or "invalid"
+    if parsed.scheme:
+        return f"{_safe_token(parsed.scheme)}-scheme"
+    return "relative"
 
 
 def _describe_control(control: dict[str, object]) -> str:
