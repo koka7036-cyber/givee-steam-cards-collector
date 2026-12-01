@@ -9,6 +9,7 @@ Every Steam Store selector used here is backed by public evidence recorded in
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from urllib.parse import urlparse
@@ -133,6 +134,20 @@ class SteamWishlistHandler:
         "#add_to_wishlist_area",
         'a[href*="AddToWishlist"]',
     )
+    _WISHLIST_FAIL_SELECTORS = ("#add_to_wishlist_area_fail",)
+
+    def __init__(
+        self,
+        *,
+        result_timeout_ms: int = 10_000,
+        poll_ms: int = 250,
+    ) -> None:
+        if result_timeout_ms < 0:
+            raise ValueError("result_timeout_ms must be >= 0")
+        if poll_ms <= 0:
+            raise ValueError("poll_ms must be > 0")
+        self._result_timeout_ms = result_timeout_ms
+        self._poll_ms = poll_ms
 
     async def execute(
         self,
@@ -187,27 +202,7 @@ class SteamWishlistHandler:
                 )
 
             await add_control.click()
-
-            if await self._first_visible(page, self._WISHLIST_SUCCESS_SELECTORS):
-                return TaskExecutionResult(
-                    task_id=task.task_id,
-                    status="SUCCESS",
-                    reason="added_to_wishlist",
-                )
-
-            fail_area = page.locator("#add_to_wishlist_area_fail")
-            if await fail_area.count() > 0 and await fail_area.is_visible():
-                return TaskExecutionResult(
-                    task_id=task.task_id,
-                    status="FAILED",
-                    reason="steam_rejected_wishlist_action",
-                )
-
-            return TaskExecutionResult(
-                task_id=task.task_id,
-                status="NEEDS_USER_ACTION",
-                reason="wishlist_state_not_confirmed",
-            )
+            return await self._wait_for_wishlist_result(task, page)
         except Exception as exc:
             return TaskExecutionResult(
                 task_id=task.task_id,
@@ -228,6 +223,38 @@ class SteamWishlistHandler:
         if await page.locator(_STEAM_ALREADY_OWNED_SELECTOR).count() > 0:
             return "steam_game_already_owned"
         return "wishlist_control_not_available"
+
+    async def _wait_for_wishlist_result(
+        self,
+        task: GiveeTask,
+        page: PageLike,
+    ) -> TaskExecutionResult:
+        """Wait for Steam's asynchronous AddToWishlist response to render."""
+        remaining_ms = self._result_timeout_ms
+        while True:
+            if await self._first_visible(page, self._WISHLIST_SUCCESS_SELECTORS):
+                return TaskExecutionResult(
+                    task_id=task.task_id,
+                    status="SUCCESS",
+                    reason="added_to_wishlist",
+                )
+
+            if await self._first_visible(page, self._WISHLIST_FAIL_SELECTORS):
+                return TaskExecutionResult(
+                    task_id=task.task_id,
+                    status="FAILED",
+                    reason="steam_rejected_wishlist_action",
+                )
+
+            if remaining_ms <= 0:
+                return TaskExecutionResult(
+                    task_id=task.task_id,
+                    status="NEEDS_USER_ACTION",
+                    reason="wishlist_state_not_confirmed",
+                )
+
+            await asyncio.sleep(self._poll_ms / 1000)
+            remaining_ms -= self._poll_ms
 
     async def _first_visible(
         self,

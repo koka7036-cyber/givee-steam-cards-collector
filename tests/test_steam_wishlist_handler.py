@@ -138,6 +138,65 @@ def test_adds_wishlist_and_confirms_success() -> None:
     assert page.clicked == [ADD_AREA]
 
 
+def test_waits_for_asynchronous_wishlist_confirmation() -> None:
+    # Steam's AddToWishlist() shows the success area only after its
+    # /api/addtowishlist request completes, not synchronously with the click.
+    page = signed_in_store_page(
+        after_click={ADD_AREA: False, SUCCESS_AREA: True},
+        response_delay_lookups=5,
+    )
+
+    result = run_handler(
+        page,
+        SteamWishlistHandler(result_timeout_ms=1_000, poll_ms=1),
+    )
+
+    assert result.status == "SUCCESS"
+    assert result.reason == "added_to_wishlist"
+    assert page.clicked == [ADD_AREA]
+
+
+def test_steam_rejection_after_click_is_failed() -> None:
+    page = signed_in_store_page(
+        after_click={ADD_AREA: False, FAIL_AREA: True},
+        response_delay_lookups=3,
+    )
+
+    result = run_handler(
+        page,
+        SteamWishlistHandler(result_timeout_ms=1_000, poll_ms=1),
+    )
+
+    assert result.status == "FAILED"
+    assert result.reason == "steam_rejected_wishlist_action"
+    assert page.clicked == [ADD_AREA]
+
+
+def test_missing_wishlist_response_is_not_retried_or_claimed() -> None:
+    page = signed_in_store_page()
+
+    result = run_handler(
+        page,
+        SteamWishlistHandler(result_timeout_ms=5, poll_ms=1),
+    )
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "wishlist_state_not_confirmed"
+    assert page.clicked == [ADD_AREA]
+
+
+@pytest.mark.parametrize(
+    ("result_timeout_ms", "poll_ms"),
+    [(-1, 250), (10_000, 0)],
+)
+def test_rejects_invalid_wishlist_result_wait(
+    result_timeout_ms: int,
+    poll_ms: int,
+) -> None:
+    with pytest.raises(ValueError):
+        SteamWishlistHandler(result_timeout_ms=result_timeout_ms, poll_ms=poll_ms)
+
+
 def test_falls_back_to_steam_add_to_wishlist_link() -> None:
     page = FakeSteamPage(
         {"#account_pulldown": True, ADD_LINK: True},
