@@ -1,5 +1,7 @@
 import asyncio
 import inspect
+import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -14,6 +16,7 @@ from givee_collector.givee_verification_runner import (
     _redact_trace_url,
     _redact_trace_value,
     _require_steam_store_sign_in,
+    capture_givee_verification_exchange,
     event_id_from_url,
     main,
     record_givee_history,
@@ -318,8 +321,104 @@ def test_trace_redacts_sensitive_url_query_fields() -> None:
 
 
 def test_trace_redaction_preserves_non_form_response_body() -> None:
-    value = "{\"success\":true,\"result\":\"verified\"}"
+    value = "{\"success\":true,\"message\":\"verified\"}"
     assert _redact_trace_value(value) == value
+
+
+def test_trace_redacts_givee_result_values() -> None:
+    value = "{\"success\":true,\"result\":\"opaque-result-value\"}"
+
+    redacted = _redact_trace_value(value)
+
+    assert "opaque-result-value" not in redacted
+    assert '"result": "[REDACTED]"' in redacted
+    assert '"success": true' in redacted
+
+
+def test_trace_redacts_markup_inside_json() -> None:
+    value = '{"html":"<meta name=\\"csrf-token\\" content=\\"SECRET-META\\">","ok":1}'
+
+    redacted = _redact_trace_value(value)
+
+    assert "SECRET-META" not in redacted
+    assert '"ok": 1' in redacted
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "------B\r\nContent-Disposition: form-data; name=\"_token\"\r\n\r\n"
+        "SECRET-CSRF\r\n------B--\r\n",
+        "<html><head><meta name=\"csrf-token\" content=\"SECRET-CSRF\"></head></html>",
+        "SECRET-CSRF",
+    ],
+    ids=["multipart", "html", "text"],
+)
+def test_trace_replaces_unparsed_bodies_with_their_size(value: str) -> None:
+    assert _redact_trace_value(value) == f"[REDACTED: {len(value.encode())} bytes]"
+
+
+class _FakeTracePage:
+    def __init__(self) -> None:
+        self.handlers: dict[str, object] = {}
+
+    def on(self, event: str, handler) -> None:
+        self.handlers[event] = handler
+
+
+class _FakeTraceRequest:
+    method = "POST"
+    url = "https://givee.club/ru/event/check?_token=SECRET-QUERY"
+    post_data = (
+        "------B\r\nContent-Disposition: form-data; name=\"_token\"\r\n\r\n"
+        "SECRET-CSRF\r\n------B--\r\n"
+    )
+
+
+class _FakeTraceResponse:
+    status = 200
+
+    def __init__(self, request: _FakeTraceRequest, body: str | None) -> None:
+        self.request = request
+        self._body = body
+
+    async def text(self) -> str:
+        if self._body is None:
+            raise RuntimeError("body is gone")
+        return self._body
+
+
+@pytest.mark.parametrize(
+    "response_body",
+    ["<meta name=\"csrf-token\" content=\"SECRET-META\">", None],
+    ids=["html", "unavailable"],
+)
+def test_trace_capture_writes_no_secret_from_check_exchange(
+    tmp_path: Path,
+    response_body: str | None,
+) -> None:
+    page = _FakeTracePage()
+    trace_path = tmp_path / "trace.json"
+    expected_body = (
+        "[UNAVAILABLE]"
+        if response_body is None
+        else f"[REDACTED: {len(response_body.encode())} bytes]"
+    )
+
+    async def scenario() -> None:
+        await capture_givee_verification_exchange(page, trace_path)
+        request = _FakeTraceRequest()
+        page.handlers["request"](request)
+        await page.handlers["response"](_FakeTraceResponse(request, response_body))
+
+    asyncio.run(scenario())
+
+    text = trace_path.read_text(encoding="utf-8")
+    trace = json.loads(text)
+    assert "SECRET" not in text
+    assert trace["request"]["url"].startswith("https://givee.club/ru/event/check?_token=")
+    assert trace["request"]["body"].startswith("[REDACTED: ")
+    assert trace["response"] == {"status": 200, "body": expected_body}
 
 
 def test_trace_redacts_sensitive_json_fields() -> None:
@@ -410,6 +509,46 @@ def test_givee_history_records_results_against_task_instances(tmp_path: Path) ->
     assert statuses("1515:1") == ["SUCCESS"]
     assert statuses("1515:2") == ["FAILED"]
     assert statuses("1515:3") == []
+
+
+def test_givee_history_error_is_reported_without_hiding_the_cycle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tasks = GiveeTaskParser().parse(
+        ("Confirm account email", "Wishlist this game on Steam store"),
+        event_id="1515",
+    )
+    history = VerificationHistory(tmp_path / "history.sqlite3")
+    record = VerificationHistory.record
+
+    def record_then_fail(self, **kwargs):
+        if kwargs["task"].task_id == "1515:2":
+            raise sqlite3.OperationalError("database is locked")
+        return record(self, **kwargs)
+
+    monkeypatch.setattr(VerificationHistory, "record", record_then_fail)
+
+    record_givee_history(
+        history,
+        account_key="profile:test",
+        event_id="1515",
+        tasks=tasks,
+        givee_results=(
+            GiveeVerificationResult("SUCCESS", 1, "email ok", "already_verified"),
+            GiveeVerificationResult("SUCCESS", 1, "wishlist ok", "verified_after_check"),
+        ),
+    )
+
+    assert capsys.readouterr().out == (
+        "Verification history was not fully saved: "
+        "OperationalError: database is locked.\n"
+    )
+    stored = history.attempts_for_task(
+        account_key="profile:test", event_id="1515", task_id="1515:1"
+    )
+    assert [attempt.status for attempt in stored] == ["SUCCESS"]
 
 
 def test_history_db_requires_wishlist_cycle_mode(

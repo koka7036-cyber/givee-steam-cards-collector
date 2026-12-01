@@ -12,6 +12,8 @@ import argparse
 import asyncio
 import getpass
 import json
+import re
+import sqlite3
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -111,59 +113,79 @@ async def wait_for_manual_auth(
 
 
 
+_TRACE_SENSITIVE_MARKERS = (
+    "token",
+    "secret",
+    "password",
+    "cookie",
+    "csrf",
+    "captcha",
+    "session",
+    # Givee's opaque per-task ``data-result`` value.
+    "result",
+)
+_TRACE_FORM_KEY = re.compile(r"[A-Za-z0-9_.\-\[\]]+")
+_NOT_JSON = object()
+
+
+def _is_sensitive_trace_key(key: str) -> bool:
+    lowered = key.lower()
+    return any(marker in lowered for marker in _TRACE_SENSITIVE_MARKERS)
+
+
+def _redact_trace_leaf(value):
+    """Hide a value that carries markup: it can embed a CSRF token."""
+    if isinstance(value, str) and "<" in value:
+        return "[REDACTED]"
+    return value
+
+
+def _redact_trace_json(item):
+    if isinstance(item, dict):
+        return {
+            key: "[REDACTED]" if _is_sensitive_trace_key(key) else _redact_trace_json(val)
+            for key, val in item.items()
+        }
+    if isinstance(item, list):
+        return [_redact_trace_json(val) for val in item]
+    return _redact_trace_leaf(item)
+
+
 def _redact_trace_value(value: str) -> str:
-    """Redact credential/token-like values before writing a trace."""
-    sensitive = ("token", "secret", "password", "cookie", "csrf", "captcha", "session")
+    """Redact credential/token-like values before writing a trace.
+
+    JSON and plain ``key=value`` forms keep their structure with sensitive
+    keys and markup values hidden. Any other body (HTML, multipart, text) is
+    replaced by its size, because its secrets cannot be located reliably.
+    """
+    if not value:
+        return value
 
     try:
         parsed_json = json.loads(value)
     except (TypeError, json.JSONDecodeError):
-        parsed_json = None
+        parsed_json = _NOT_JSON
 
-    if parsed_json is not None:
-        def has_sensitive_key(item) -> bool:
-            if isinstance(item, dict):
-                return any(
-                    any(marker in key.lower() for marker in sensitive)
-                    or has_sensitive_key(val)
-                    for key, val in item.items()
-                )
-            if isinstance(item, list):
-                return any(has_sensitive_key(val) for val in item)
-            return False
-
-        if not has_sensitive_key(parsed_json):
+    if parsed_json is not _NOT_JSON:
+        redacted_json = _redact_trace_json(parsed_json)
+        if redacted_json == parsed_json:
             return value
-
-        def redact_json(item):
-            if isinstance(item, dict):
-                return {
-                    key: "[REDACTED]"
-                    if any(marker in key.lower() for marker in sensitive)
-                    else redact_json(val)
-                    for key, val in item.items()
-                }
-            if isinstance(item, list):
-                return [redact_json(val) for val in item]
-            return item
-
-        return json.dumps(redact_json(parsed_json), ensure_ascii=False)
+        return json.dumps(redacted_json, ensure_ascii=False)
 
     try:
-        pairs = parse_qsl(value, keep_blank_values=True)
+        pairs = parse_qsl(value, keep_blank_values=True, strict_parsing=True)
     except ValueError:
-        return value
+        pairs = []
 
-    if not pairs:
-        return value
+    if not pairs or not all(_TRACE_FORM_KEY.fullmatch(key) for key, _ in pairs):
+        return f"[REDACTED: {len(value.encode('utf-8'))} bytes]"
 
-    redacted = []
-    for key, val in pairs:
-        if any(marker in key.lower() for marker in sensitive):
-            redacted.append((key, "[REDACTED]"))
-        else:
-            redacted.append((key, val))
-    return urlencode(redacted)
+    return urlencode(
+        [
+            (key, "[REDACTED]" if _is_sensitive_trace_key(key) else _redact_trace_leaf(val))
+            for key, val in pairs
+        ]
+    )
 
 
 def _redact_trace_url(url: str) -> str:
@@ -210,12 +232,14 @@ async def capture_givee_verification_exchange(
         if item is None:
             return
         try:
-            response_body = await response.text()
+            raw_body = await response.text()
         except Exception:
             response_body = "[UNAVAILABLE]"
+        else:
+            response_body = _redact_trace_value(raw_body)
         item["response"] = {
             "status": response.status,
-            "body": _redact_trace_value(response_body),
+            "body": response_body,
         }
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         trace_path.write_text(
@@ -675,15 +699,19 @@ def record_givee_history(
     """Persist each Givee result against its task instance.
 
     The event cycle appends one Givee result per processed task, in task order,
-    and stops at the first unsuccessful one.
+    and stops at the first unsuccessful one. A storage error is reported, not
+    raised: the Givee checks already ran and their result must still be shown.
     """
-    for task, result in zip(tasks, givee_results):
-        history.record(
-            account_key=account_key,
-            event_id=event_id,
-            task=task,
-            result=result,
-        )
+    try:
+        for task, result in zip(tasks, givee_results):
+            history.record(
+                account_key=account_key,
+                event_id=event_id,
+                task=task,
+                result=result,
+            )
+    except sqlite3.Error as exc:
+        print(f"Verification history was not fully saved: {type(exc).__name__}: {exc}.")
 
 
 async def _print_givee_row_diagnostics(
