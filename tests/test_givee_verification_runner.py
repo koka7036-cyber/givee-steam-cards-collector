@@ -10,6 +10,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from givee_collector import givee_verification_runner as runner
 from givee_collector.givee_event_cycle import GiveeTaskCycleResult
+from givee_collector.givee_reward import GiveeRewardResult
 from givee_collector.givee_verification import GiveeVerificationResult
 from givee_collector.givee_verification_runner import (
     _cycle_needs_user_action,
@@ -133,16 +134,24 @@ def test_wishlist_cycle_rejects_runtime_account_bound_to_other_profile(tmp_path)
         )
 
 
-def test_reward_claim_requires_wishlist_cycle_mode() -> None:
+def test_reward_claim_requires_wishlist_cycle_mode_and_history() -> None:
     with pytest.raises(ValueError, match="--wishlist-cycle-event-url"):
         validate_reward_claim_mode(
             claim_reward=True,
             wishlist_cycle_event_url=None,
+            history_db="history.sqlite3",
+        )
+    with pytest.raises(ValueError, match="--history-db"):
+        validate_reward_claim_mode(
+            claim_reward=True,
+            wishlist_cycle_event_url="https://givee.club/en/event/1514",
+            history_db=None,
         )
 
     validate_reward_claim_mode(
         claim_reward=True,
         wishlist_cycle_event_url="https://givee.club/en/event/1514",
+        history_db="history.sqlite3",
     )
 
 
@@ -649,6 +658,8 @@ def _run_cycle_with_browser_part(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser_part,
+    *,
+    claim_reward: bool = False,
 ):
     monkeypatch.setattr(runner, "_run_wishlist_cycle_in_browser", browser_part)
     profile_dir = tmp_path / "profile"
@@ -658,6 +669,7 @@ def _run_cycle_with_browser_part(
             event_url="https://givee.club/en/event/1515",
             profile_dir=profile_dir,
             history_db=history_db,
+            claim_reward=claim_reward,
         )
     )
     stored = VerificationHistory(history_db).cycle_attempts_for_event(
@@ -811,3 +823,175 @@ def test_no_action_is_taken_when_the_intent_cannot_be_saved(
         "unexpected_error:OperationalError",
     )
     assert stored == [("FAILED", "precondition", "unexpected_error:OperationalError")]
+
+
+def _seed_cycle_rows(
+    tmp_path: Path,
+    rows: list[tuple[str, str, str]],
+    *,
+    profile_name: str,
+) -> None:
+    history = VerificationHistory(tmp_path / "history.sqlite3")
+    account_key = history_account_key(
+        profile_dir=tmp_path / profile_name, runtime_account=None
+    )
+    for status, stage, reason in rows:
+        history.record_cycle(
+            account_key=account_key,
+            event_id="1515",
+            status=status,
+            stage=stage,
+            reason=reason,
+        )
+
+
+REWARD_FORM_SENT = ("NEEDS_USER_ACTION", "reward", "intent:reward_started")
+REWARD_FORM_NOT_SENT = ("NEEDS_USER_ACTION", "complete", "givee_reward:not_submitted")
+
+
+@pytest.mark.parametrize(
+    ("earlier_rows", "earlier_profile", "claim_reward", "browser_runs"),
+    [
+        pytest.param([REWARD_FORM_SENT], "profile", True, False, id="stopped-after-intent"),
+        pytest.param(
+            [REWARD_FORM_SENT, ("NEEDS_USER_ACTION", "reward", "givee_reward:http_200")],
+            "profile",
+            True,
+            False,
+            id="submitted-unconfirmed",
+        ),
+        pytest.param([REWARD_FORM_NOT_SENT], "profile", True, True, id="form-not-sent"),
+        pytest.param([REWARD_FORM_SENT], "another-account", True, True, id="other-account"),
+        pytest.param([REWARD_FORM_SENT], "profile", False, True, id="tasks-only-rerun"),
+    ],
+)
+def test_reward_form_is_not_submitted_again_once_it_may_have_been_sent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    earlier_rows: list[tuple[str, str, str]],
+    earlier_profile: str,
+    claim_reward: bool,
+    browser_runs: bool,
+) -> None:
+    _seed_cycle_rows(tmp_path, earlier_rows, profile_name=earlier_profile)
+    runs: list[bool] = []
+
+    async def browser_part(**kwargs) -> SteamWishlistCycleResult:
+        runs.append(kwargs["claim_reward"])
+        return await _all_tasks_verified(**kwargs)
+
+    result, stored = _run_cycle_with_browser_part(
+        tmp_path, monkeypatch, browser_part, claim_reward=claim_reward
+    )
+
+    assert runs == ([claim_reward] if browser_runs else [])
+    if not browser_runs:
+        assert (result.status, result.steam_result.reason) == (
+            "NEEDS_USER_ACTION",
+            "reward_already_attempted",
+        )
+        assert stored[-1] == (
+            "NEEDS_USER_ACTION",
+            "precondition",
+            "reward_already_attempted",
+        )
+
+
+def test_reward_claim_without_history_is_rejected_before_the_browser(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def must_not_run(**kwargs) -> SteamWishlistCycleResult:
+        raise AssertionError("browser part must not run")
+
+    monkeypatch.setattr(runner, "_run_wishlist_cycle_in_browser", must_not_run)
+
+    with pytest.raises(ValueError, match="history_db"):
+        asyncio.run(
+            run_wishlist_cycle(
+                event_url="https://givee.club/en/event/1515",
+                profile_dir=tmp_path / "profile",
+                claim_reward=True,
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    ("action_results", "expected_events", "expected_progress", "expected_code"),
+    [
+        (
+            ["result-1", "result-2"],
+            ["collect", "form_ready", "intent:reward", "click"],
+            ("reward", "givee_reward:http_200"),
+            None,
+        ),
+        (
+            ["result-1"],
+            ["collect"],
+            ("complete", "all_supported_required_tasks_completed"),
+            "reward_results_incomplete",
+        ),
+    ],
+)
+def test_reward_stage_starts_right_before_the_form_is_submitted(
+    monkeypatch: pytest.MonkeyPatch,
+    action_results: list[str],
+    expected_events: list[str],
+    expected_progress: tuple[str, str],
+    expected_code: str | None,
+) -> None:
+    events: list[str] = []
+
+    class Verifier:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def collect_action_results(self) -> list[str]:
+            events.append("collect")
+            return action_results
+
+    class Submitter:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def submit(self, *, event_id, action_results, before_submit):
+            events.append("form_ready")
+            before_submit()
+            events.append("click")
+            return GiveeRewardResult(
+                status="NEEDS_USER_ACTION",
+                event_id=event_id,
+                message="Givee reward form was submitted; delivery is not confirmed.",
+                response_status=200,
+                submitted=True,
+            )
+
+    monkeypatch.setattr(runner, "GiveeBrowserVerifier", Verifier)
+    monkeypatch.setattr(runner, "GiveeRewardSubmitter", Submitter)
+    progress = runner._CycleProgress(
+        stage="complete",
+        reason="all_supported_required_tasks_completed",
+        record_intent=lambda stage: events.append(f"intent:{stage}"),
+    )
+    tasks = GiveeTaskParser().parse(
+        ("Confirm account email", "Wishlist this game on Steam store"),
+        event_id="1515",
+    )
+    cycle_result = asyncio.run(_all_tasks_verified(progress=progress))
+
+    result = asyncio.run(
+        runner._claim_reward(
+            givee_page=None,
+            tasks=tasks,
+            cycle_result=cycle_result,
+            target_event_id="1515",
+            timeout_ms=1_000,
+            progress=progress,
+        )
+    )
+
+    assert events == expected_events
+    assert (progress.stage, progress.reason) == expected_progress
+    assert result.status == "NEEDS_USER_ACTION"
+    if expected_code is not None:
+        assert result.steam_result.reason == expected_code

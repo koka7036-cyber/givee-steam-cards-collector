@@ -40,6 +40,58 @@ async def solve_page_captcha(
             message="No supported token CAPTCHA was detected on the page.",
         )
 
+    return await _solve_challenge(page, provider, challenge)
+
+
+async def solve_form_hcaptcha(
+    page: Page,
+    provider: CaptchaProvider,
+    *,
+    form_selector: str,
+    timeout_ms: int = 180_000,
+) -> CaptchaPageResult:
+    """Solve the one hCaptcha widget inside ``form_selector``.
+
+    The token is placed into that form, so that the form's own submission
+    carries it. A CAPTCHA elsewhere on the page, such as the account sign-in
+    reCAPTCHA, belongs to another form and is never sent to the provider.
+    """
+    widget = page.locator(f"{form_selector} .h-captcha[data-sitekey]")
+    widget_count = await widget.count()
+    if widget_count != 1:
+        return CaptchaPageResult(
+            status="NEEDS_USER_ACTION",
+            challenge_type=None,
+            message=(
+                f"Expected one hCaptcha widget in {form_selector}, "
+                f"found {widget_count}."
+            ),
+        )
+
+    site_key = await widget.first.get_attribute("data-sitekey")
+    if not site_key:
+        return CaptchaPageResult(
+            status="NEEDS_USER_ACTION",
+            challenge_type="hcaptcha",
+            message=f"The hCaptcha widget in {form_selector} has no site key.",
+        )
+
+    return await _solve_challenge(
+        page,
+        provider,
+        {"challenge_type": "hcaptcha", "site_key": site_key},
+        container_selector=form_selector,
+    )
+
+
+async def _solve_challenge(
+    page: Page,
+    provider: CaptchaProvider,
+    challenge: dict[str, object],
+    *,
+    container_selector: str | None = None,
+) -> CaptchaPageResult:
+    """Ask the provider for a token and place it on the page."""
     result = await asyncio.to_thread(
         provider.solve,
         CaptchaRequest(
@@ -73,11 +125,27 @@ async def solve_page_captcha(
             ),
         )
 
-    await _inject_token(page, result.token)
+    if not await _inject_token(
+        page,
+        result.token,
+        container_selector=container_selector,
+    ):
+        return CaptchaPageResult(
+            status="NEEDS_USER_ACTION",
+            challenge_type=challenge["challenge_type"],
+            message=(
+                f"CAPTCHA token was not placed: {container_selector} "
+                "is no longer on the page."
+            ),
+        )
     return CaptchaPageResult(
         status="SUCCESS",
         challenge_type=challenge["challenge_type"],
-        message="CAPTCHA token injected into the current page.",
+        message=(
+            "CAPTCHA token injected into the current page."
+            if container_selector is None
+            else f"CAPTCHA token injected into {container_selector}."
+        ),
     )
 
 
@@ -139,25 +207,42 @@ async def _detect_challenge(page: Page) -> dict[str, object] | None:
     return None
 
 
-async def _inject_token(page: Page, token: str) -> None:
-    """Populate standard response fields without logging the token."""
-    await page.evaluate(
-        """(token) => {
+async def _inject_token(
+    page: Page,
+    token: str,
+    *,
+    container_selector: str | None = None,
+) -> bool:
+    """Populate standard response fields without logging the token.
+
+    With ``container_selector`` the fields are found or created inside that
+    element only, so a submission of that form includes them. Returns False
+    when the container is not on the page.
+    """
+    injected = await page.evaluate(
+        """({token, container}) => {
+            const scope = container ? document.querySelector(container) : document;
+            if (!scope) {
+                return false;
+            }
+            const parent = container ? scope : document.body;
             const names = ['h-captcha-response', 'g-recaptcha-response'];
             for (const name of names) {
-                let field = document.querySelector(
+                let field = scope.querySelector(
                     'textarea[name="' + name + '"]'
                 );
                 if (!field) {
                     field = document.createElement('textarea');
                     field.name = name;
                     field.style.display = 'none';
-                    document.body.appendChild(field);
+                    parent.appendChild(field);
                 }
                 field.value = token;
                 field.dispatchEvent(new Event('input', {bubbles: true}));
                 field.dispatchEvent(new Event('change', {bubbles: true}));
             }
+            return true;
         }""",
-        token,
+        {"token": token, "container": container_selector},
     )
+    return container_selector is None or injected is True

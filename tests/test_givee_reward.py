@@ -1,20 +1,26 @@
 import asyncio
+import sqlite3
+
+import pytest
 
 from givee_collector.captcha import CaptchaResult
 from givee_collector.givee_reward import GiveeRewardSubmitter
 
 
+FORM_HCAPTCHA = "#event-form .h-captcha[data-sitekey]"
+FORM_ACTIONS = "#event-form input[name='actions']"
+SIGN_IN_RECAPTCHA_V3 = (
+    "script[src*='recaptcha/api.js?render='], "
+    "script[src*='recaptcha/enterprise.js?render=']"
+)
+
+
 class _FakeLocator:
-    def __init__(
-        self,
-        *,
-        count: int = 0,
-        visible: bool = False,
-        attribute: str | None = None,
-    ) -> None:
+    def __init__(self, *, count: int = 0, attribute: str | None = None) -> None:
         self._count = count
-        self._visible = visible
         self._attribute = attribute
+        self.value: str | None = None
+        self.clicked = False
 
     @property
     def first(self):
@@ -23,74 +29,17 @@ class _FakeLocator:
     async def count(self) -> int:
         return self._count
 
-    async def is_visible(self) -> bool:
-        return self._visible
-
     async def get_attribute(self, name: str) -> str | None:
         return self._attribute
-
-    async def fill(self, value: str) -> None:
-        self.value = value
 
     async def evaluate(self, expression: str, value: str) -> None:
         self.value = value
 
+    async def evaluate_all(self, expression: str) -> list[str]:
+        return []
+
     async def click(self) -> None:
         self.clicked = True
-
-
-class _FakePage:
-    url = "https://givee.club/en/event/1508"
-
-    def __init__(self, *, form_count: int = 0, captcha_count: int = 0) -> None:
-        self.form = _FakeLocator(count=form_count)
-        self.captcha = _FakeLocator(
-            count=captcha_count,
-            attribute="synthetic-site-key",
-        )
-
-    def locator(self, selector: str) -> _FakeLocator:
-        if selector == "#event-form":
-            return self.form
-        if selector == ".h-captcha[data-sitekey]":
-            return self.captcha
-        return _FakeLocator()
-
-
-class _FakeProvider:
-    name = "test"
-
-    def solve(self, request):
-        return CaptchaResult(
-            status="SUCCESS",
-            token="synthetic-token",
-            provider=self.name,
-        )
-
-
-def test_reward_submitter_requires_event_form() -> None:
-    result = asyncio.run(
-        GiveeRewardSubmitter(
-            _FakePage(form_count=0),
-            _FakeProvider(),
-        ).submit(event_id="1508", action_results=["result"])
-    )
-
-    assert result.status == "NEEDS_USER_ACTION"
-    assert result.event_id == "1508"
-    assert "reward form was not found" in result.message
-
-
-def test_reward_submitter_requires_hcaptcha_widget() -> None:
-    result = asyncio.run(
-        GiveeRewardSubmitter(
-            _FakePage(form_count=1, captcha_count=0),
-            _FakeProvider(),
-        ).submit(event_id="1508", action_results=["result"])
-    )
-
-    assert result.status == "NEEDS_USER_ACTION"
-    assert "CAPTCHA was not solved" in result.message
 
 
 class _FakeResponse:
@@ -98,9 +47,6 @@ class _FakeResponse:
 
 
 class _FakeNavigation:
-    def __init__(self) -> None:
-        self._response = _FakeResponse()
-
     async def __aenter__(self):
         return self
 
@@ -110,44 +56,172 @@ class _FakeNavigation:
     @property
     def value(self):
         async def response():
-            return self._response
+            return _FakeResponse()
 
         return response()
 
 
-class _SubmittingPage(_FakePage):
-    def __init__(self) -> None:
-        super().__init__(form_count=1, captcha_count=1)
-        self.actions = _FakeLocator(count=1)
-        self.submit = _FakeLocator(count=1, visible=True)
-        self.evaluated = []
+class _FakePage:
+    url = "https://givee.test/en/event/1508"
+    token_placed = True
+
+    def __init__(self, **overrides: _FakeLocator) -> None:
+        self.selectors = {
+            "#event-form": _FakeLocator(count=1),
+            FORM_HCAPTCHA: _FakeLocator(count=1, attribute="synthetic-form-key"),
+            FORM_ACTIONS: _FakeLocator(count=1),
+            "#submitEventActions": _FakeLocator(count=1),
+        }
+        self.selectors.update(overrides)
 
     def locator(self, selector: str) -> _FakeLocator:
-        if selector == "input[name='actions']":
-            return self.actions
-        if selector == "#submitEventActions":
-            return self.submit
-        if selector == ".alert-success, .alert.alert-success":
-            return _FakeLocator(count=1, visible=True)
-        return super().locator(selector)
+        return self.selectors.get(selector, _FakeLocator())
 
-    async def evaluate(self, script, token):
-        self.evaluated.append(token)
+    async def evaluate(self, script, argument) -> bool:
+        # The token script reports whether its container form was on the page.
+        return self.token_placed
 
     def expect_navigation(self, **kwargs):
         return _FakeNavigation()
 
 
-def test_reward_submitter_populates_actions_before_submit() -> None:
-    page = _SubmittingPage()
+class _RecordingProvider:
+    name = "test"
 
-    result = asyncio.run(
-        GiveeRewardSubmitter(
-            page,
-            _FakeProvider(),
-        ).submit(event_id="1508", action_results=["result-1", "result-2"])
+    def __init__(self, result: CaptchaResult | None = None) -> None:
+        self.requests = []
+        self._result = result or CaptchaResult(
+            status="SUCCESS",
+            token="synthetic-token",
+            provider=self.name,
+        )
+
+    def solve(self, request):
+        self.requests.append(request)
+        return self._result
+
+
+def _submit(page: _FakePage, provider: _RecordingProvider, **kwargs):
+    return asyncio.run(
+        GiveeRewardSubmitter(page, provider).submit(
+            event_id="1508", action_results=["result-1", "result-2"], **kwargs
+        )
     )
 
-    assert result.status == "SUCCESS"
-    assert page.actions.value == '["result-1", "result-2"]'
-    assert page.evaluated == ["synthetic-token"]
+
+def test_reward_submitter_requires_event_form() -> None:
+    provider = _RecordingProvider()
+
+    result = _submit(_FakePage(**{"#event-form": _FakeLocator()}), provider)
+
+    assert (result.status, result.submitted) == ("NEEDS_USER_ACTION", False)
+    assert "reward form was not found" in result.message
+    assert provider.requests == []
+
+
+@pytest.mark.parametrize(
+    "captcha_outside_the_form",
+    [
+        # The account sign-in reCAPTCHA v3 is not the reward form's challenge.
+        {SIGN_IN_RECAPTCHA_V3: _FakeLocator(
+            count=1,
+            attribute="https://www.google.com/recaptcha/api.js?render=synthetic-login-key",
+        )},
+        {".g-recaptcha[data-sitekey]": _FakeLocator(count=1, attribute="synthetic-login-key")},
+        {".h-captcha[data-sitekey]": _FakeLocator(count=1, attribute="synthetic-other-key")},
+    ],
+)
+def test_captcha_outside_the_reward_form_is_never_solved(
+    captcha_outside_the_form: dict[str, _FakeLocator],
+) -> None:
+    page = _FakePage(**{FORM_HCAPTCHA: _FakeLocator()}, **captcha_outside_the_form)
+    provider = _RecordingProvider()
+
+    result = _submit(page, provider)
+
+    assert (result.status, result.submitted) == ("NEEDS_USER_ACTION", False)
+    assert provider.requests == []
+    assert page.selectors["#submitEventActions"].clicked is False
+
+
+def test_ambiguous_reward_form_hcaptcha_is_not_solved() -> None:
+    page = _FakePage(**{FORM_HCAPTCHA: _FakeLocator(count=2, attribute="synthetic-form-key")})
+    provider = _RecordingProvider()
+
+    result = _submit(page, provider)
+
+    assert (result.status, result.submitted) == ("NEEDS_USER_ACTION", False)
+    assert provider.requests == []
+
+
+def test_missing_captcha_api_key_needs_user_action() -> None:
+    provider = _RecordingProvider(
+        CaptchaResult(
+            status="NOT_CONFIGURED",
+            token=None,
+            provider="test",
+            error_code="captcha_api_key_missing",
+        )
+    )
+    page = _FakePage()
+
+    result = _submit(page, provider)
+
+    # Previously FAILED: the helper reports a missing key as NEEDS_USER_ACTION.
+    assert (result.status, result.submitted) == ("NEEDS_USER_ACTION", False)
+    assert "CAPTCHA_API_KEY missing" in result.message
+    assert page.selectors["#submitEventActions"].clicked is False
+
+
+def test_reward_form_is_submitted_after_the_hook_and_not_reported_as_success() -> None:
+    page = _FakePage()
+    provider = _RecordingProvider()
+    state_at_hook = []
+
+    def before_submit() -> None:
+        state_at_hook.append(
+            (
+                page.selectors[FORM_ACTIONS].value,
+                page.selectors["#submitEventActions"].clicked,
+            )
+        )
+
+    result = _submit(page, provider, before_submit=before_submit)
+
+    assert [(item.challenge_type, item.site_key) for item in provider.requests] == [
+        ("hcaptcha", "synthetic-form-key")
+    ]
+    assert state_at_hook == [('["result-1", "result-2"]', False)]
+    assert page.selectors["#submitEventActions"].clicked is True
+    assert (result.status, result.submitted, result.response_status) == (
+        "NEEDS_USER_ACTION",
+        True,
+        200,
+    )
+    assert "not confirmed" in result.message
+
+
+def test_failing_hook_keeps_the_reward_form_unsent() -> None:
+    page = _FakePage()
+
+    def history_locked() -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    with pytest.raises(sqlite3.OperationalError):
+        _submit(page, _RecordingProvider(), before_submit=history_locked)
+
+    assert page.selectors["#submitEventActions"].clicked is False
+
+
+def test_reward_form_gone_after_the_captcha_solve_is_not_submitted() -> None:
+    # The form may be re-rendered while the provider works (up to minutes).
+    page = _FakePage()
+    page.token_placed = False
+    provider = _RecordingProvider()
+
+    result = _submit(page, provider)
+
+    assert len(provider.requests) == 1
+    assert (result.status, result.submitted) == ("NEEDS_USER_ACTION", False)
+    assert "no longer on the page" in result.message
+    assert page.selectors["#submitEventActions"].clicked is False

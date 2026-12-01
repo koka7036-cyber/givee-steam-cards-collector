@@ -2,8 +2,9 @@
 
 The runner uses a dedicated persistent Google Chrome profile supplied by
 the user. It never reads or prints credentials, cookies, tokens, or browser
-storage. Reward submission runs only with an explicit ``--claim-reward`` for
-one named event. The opt-in auto mode first selects one public event in a
+storage. Reward submission runs only with an explicit ``--claim-reward`` and a
+``--history-db`` for one named event; the history keeps the reward form from
+being submitted twice. The opt-in auto mode first selects one public event in a
 separate anonymous browser, then runs the same cycle for it.
 """
 
@@ -439,12 +440,20 @@ async def run_wishlist_cycle(
     With ``history_db`` every Givee verification result of the cycle is
     appended to ``verification_attempts`` and the cycle outcome, with the
     furthest stage it reached, to ``event_cycle_attempts``. An intent row is
-    appended before the first task action and before the reward step. After
-    argument validation an unexpected error ends the cycle with a status
-    instead of escaping, so the outcome is still recorded.
+    appended before the first task action and right before the reward form
+    is submitted. ``claim_reward`` requires the history: once this account's
+    cycle for the event reached the ``reward`` stage, the form may have been
+    sent, so the cycle stops before opening the browser. After argument
+    validation an unexpected error ends the cycle with a status instead of
+    escaping, so the outcome is still recorded.
     """
     if wishlist_occurrence < 1:
         raise ValueError("wishlist_occurrence must be >= 1")
+    if claim_reward and history_db is None:
+        raise ValueError(
+            "claim_reward requires history_db: the history keeps the reward "
+            "form from being submitted twice"
+        )
 
     target_url = validate_event_url(event_url)
     target_event_id = event_id_from_url(target_url)
@@ -467,20 +476,34 @@ async def run_wishlist_cycle(
         )
 
     try:
-        result = await _run_wishlist_cycle_in_browser(
-            target_url=target_url,
-            target_event_id=target_event_id,
-            profile_dir=profile_dir,
-            wishlist_occurrence=wishlist_occurrence,
-            headless=headless,
-            timeout_ms=timeout_ms,
-            wait_for_login=wait_for_login,
-            verification_trace_path=verification_trace_path,
-            claim_reward=claim_reward,
-            history=history,
+        if claim_reward and _reward_stage_reached(
+            history,
             account_key=account_key,
-            progress=progress,
-        )
+            event_id=target_event_id,
+        ):
+            result = _cycle_needs_user_action(
+                "The Givee reward form of this event may already have been "
+                "submitted by this account: its history reached the reward "
+                "stage. The form is not submitted again. Check the event page "
+                "in this browser profile and, if the reward is missing, finish "
+                "it there manually.",
+                "reward_already_attempted",
+            )
+        else:
+            result = await _run_wishlist_cycle_in_browser(
+                target_url=target_url,
+                target_event_id=target_event_id,
+                profile_dir=profile_dir,
+                wishlist_occurrence=wishlist_occurrence,
+                headless=headless,
+                timeout_ms=timeout_ms,
+                wait_for_login=wait_for_login,
+                verification_trace_path=verification_trace_path,
+                claim_reward=claim_reward,
+                history=history,
+                account_key=account_key,
+                progress=progress,
+            )
     except Exception as exc:
         # The traceback still reaches stderr; history keeps only the type.
         traceback.print_exception(exc)
@@ -727,40 +750,86 @@ async def _run_wishlist_cycle_in_browser(
             if not claim_reward or cycle_result.status != "SUCCESS":
                 return cycle_result
 
-            progress.enter_action_stage("reward")
-            verifier = GiveeBrowserVerifier(
-                givee_page,
+            return await _claim_reward(
+                givee_page=givee_page,
+                tasks=tasks,
+                cycle_result=cycle_result,
+                target_event_id=target_event_id,
                 timeout_ms=timeout_ms,
-                captcha_provider=TwoCaptchaProvider(),
-            )
-            action_results = await verifier.collect_action_results()
-            if len(action_results) != len(tasks):
-                return _cycle_needs_user_action(
-                    "Reward claim was requested, but Givee has not produced "
-                    f"results for every required task: "
-                    f"{len(action_results)}/{len(tasks)}.",
-                    "reward_results_incomplete",
-                )
-
-            reward_result = await GiveeRewardSubmitter(
-                givee_page,
-                TwoCaptchaProvider(),
-                timeout_ms=timeout_ms,
-            ).submit(
-                event_id=target_event_id,
-                action_results=action_results,
-            )
-            progress.reason = _reward_history_reason(reward_result)
-
-            return SteamWishlistCycleResult(
-                task_id=cycle_result.task_id,
-                status=reward_result.status,
-                steam_result=cycle_result.steam_result,
-                givee_result=cycle_result.givee_result,
-                reason=f"givee_reward:{reward_result.message}",
+                progress=progress,
             )
         finally:
             await context.close()
+
+
+async def _claim_reward(
+    *,
+    givee_page: Page,
+    tasks: tuple[GiveeTask, ...],
+    cycle_result: SteamWishlistCycleResult,
+    target_event_id: str,
+    timeout_ms: int,
+    progress: _CycleProgress,
+) -> SteamWishlistCycleResult:
+    """Submit the Givee reward form once every task result is present.
+
+    The ``reward`` stage, with its intent row, is entered right before the
+    click: a cycle that left the form unsent keeps the ``complete`` stage, and
+    one that may have sent it can be recognized from the history.
+    """
+    action_results = await GiveeBrowserVerifier(
+        givee_page,
+        timeout_ms=timeout_ms,
+        captcha_provider=TwoCaptchaProvider(),
+    ).collect_action_results()
+    if len(action_results) != len(tasks):
+        return _cycle_needs_user_action(
+            "Reward claim was requested, but Givee has not produced "
+            f"results for every required task: "
+            f"{len(action_results)}/{len(tasks)}.",
+            "reward_results_incomplete",
+        )
+
+    reward_result = await GiveeRewardSubmitter(
+        givee_page,
+        TwoCaptchaProvider(),
+        timeout_ms=timeout_ms,
+    ).submit(
+        event_id=target_event_id,
+        action_results=action_results,
+        before_submit=lambda: progress.enter_action_stage("reward"),
+    )
+    progress.reason = _reward_history_reason(reward_result)
+
+    return SteamWishlistCycleResult(
+        task_id=cycle_result.task_id,
+        status=reward_result.status,
+        steam_result=cycle_result.steam_result,
+        givee_result=cycle_result.givee_result,
+        reason=f"givee_reward:{reward_result.message}",
+    )
+
+
+def _reward_stage_reached(
+    history: VerificationHistory | None,
+    *,
+    account_key: str,
+    event_id: str,
+) -> bool:
+    """Tell whether this account's cycle for the event reached ``reward``.
+
+    That stage starts right before the reward form is submitted, so such a
+    row means the form may already have reached Givee.
+    """
+    if history is None:
+        return False
+    return any(
+        attempt.stage == "reward"
+        for attempt in history.cycle_attempts_for_event(
+            account_key=account_key,
+            event_id=event_id,
+        )
+    )
 
 
 async def run_auto_wishlist_cycle(
@@ -1033,6 +1102,8 @@ def _event_cycle_outcome(result: GiveeTaskCycleResult) -> tuple[CycleStage, str]
 
 def _reward_history_reason(result: GiveeRewardResult) -> str:
     """Return a machine reason for a reward attempt; its message is prose."""
+    if not result.submitted:
+        return "givee_reward:not_submitted"
     if result.response_status is None:
         return "givee_reward:no_response"
     return f"givee_reward:http_{result.response_status}"
@@ -1128,11 +1199,19 @@ def validate_reward_claim_mode(
     *,
     claim_reward: bool,
     wishlist_cycle_event_url: str | None,
+    history_db: str | None,
 ) -> None:
     """Reject reward claims outside the complete task-cycle command path."""
-    if claim_reward and wishlist_cycle_event_url is None:
+    if not claim_reward:
+        return
+    if wishlist_cycle_event_url is None:
         raise ValueError(
             "--claim-reward requires --wishlist-cycle-event-url."
+        )
+    if not history_db:
+        raise ValueError(
+            "--claim-reward requires --history-db: the history keeps the "
+            "reward form from being submitted twice."
         )
 
 
@@ -1179,7 +1258,11 @@ def main() -> int:
     parser.add_argument(
         "--claim-reward",
         action="store_true",
-        help="Submit the Givee reward form after all required task results are present.",
+        help=(
+            "Submit the Givee reward form after all required task results are "
+            "present (requires --history-db; the form is never submitted twice "
+            "for one account and event)."
+        ),
     )
 
     args = parser.parse_args()
@@ -1188,6 +1271,7 @@ def main() -> int:
         validate_reward_claim_mode(
             claim_reward=args.claim_reward,
             wishlist_cycle_event_url=args.wishlist_cycle_event_url,
+            history_db=args.history_db,
         )
     except ValueError as exc:
         parser.error(str(exc))
