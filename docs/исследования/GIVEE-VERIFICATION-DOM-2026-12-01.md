@@ -300,8 +300,10 @@ python -m givee_collector.givee_verification_runner `
 раздел «Цикл одной раздачи»). Прислать:
 
 - итоговую строку результата и строки `Auto selection: …`, если есть;
+- строки `Wishlist target …` (AppID цели каждой задачи Wishlist);
 - все строки `Givee task row diagnostic …` и `Steam store diagnostic …`, если
-  есть; особенно значения `verified_marker` и `unverified_control`;
+  есть; особенно значения `verified_marker`, `unverified_control` и
+  `label_links`;
 - что видно в строке задания на странице Givee до и после проверки: цвет и
   вид кнопки, есть ли иконка обновления.
 
@@ -312,3 +314,46 @@ python -m givee_collector.givee_verification_runner `
 с именем аккаунта. Файл trace перед отправкой просмотреть: известные
 секретные поля редактируются, но ответ Givee может содержать неизвестные
 данные.
+
+## Дополнение 01.12.2026: цель Wishlist из ссылки строки (`ede01d8`)
+
+### Дефект
+
+Цикл одной раздачи передавал каждой задаче Wishlist AppID награды: первую
+ссылку `store.steampowered.com/app/` на странице (`event_analyzer`). Цель
+задачи Wishlist задаётся её строкой, а не наградой.
+
+### Источники
+
+| № | Источник | Что показывает | Версия | Метка |
+|---|----------|----------------|--------|-------|
+| 1 | `docs/исследования/ИССЛЕДОВАНИЕ-GIVEE.md`, раздел 10.21 | на авторизованной странице #1508 три строки «Добавьте игру в список желаемого Steam» ведут на 4529690, 3634320 и 5329820; награда — 2792610 | 13.11.2026 | USER_PROVIDED_URLS |
+| 2 | там же, раздел 10.6 | у анонима ссылки строк ведут на вход Givee | 13.11.2026 | OBSERVED |
+| 3 | `longnull/GiveawayCompanion`, `GiveawayCompanion.user.js`, строка 768 | цель Wishlist: `.event-action-label a` строки с `.fa-plus-circle`; `href` без `#` или `a[href="#"]` с `data-steam-wishlist-appid`. Если AppID не извлечь из `href`, следует редиректу (`utils.resolveUrl`) | `421473ce`, v1.9.2 | OBSERVED (код) |
+| 4 | `HCLonely/auto-task`, `src/scripts/website/GiveeClub.ts`, строки 187–240 | строка — `.event-actions tr`, описание — `.event-action-label a`; `appId` из `data-steam-wishlist-appid`, иначе ссылка после `getRedirectLink`, если она `^https?://store.steampowered.com/app/` | `567bdb32b2df` | OBSERVED (код) |
+| 5 | `beltranamenabar/userscripts`, `givee.club.user.js` | `a.pseudo[data-steam-wishlist-appid]` открывает окно Wishlist | `43a93ecfa142` (27.06.2022) | OBSERVED (код, старый) |
+
+### Правило проекта
+
+- Цель принимается только из атрибута `data-steam-wishlist-appid` или из
+  прямого `href` `http(s)://store.steampowered.com/app/<id>` ссылки
+  `.event-action-label a` своей строки (строка ищется тем же правилом, что
+  и проверка).
+- Редиректам Givee проект не следует, в отличие от источников 3 и 4:
+  неизвестно, что Givee записывает при переходе. Такая строка даёт
+  `NEEDS_USER_ACTION: wishlist_target_unresolved:<задача>:target_link_unrecognized`
+  до любого действия.
+- Два разных AppID в строке или AppID рядом с нераспознанной ссылкой —
+  `target_ambiguous`: соседняя ссылка может вести на другую игру.
+- Диагностика `label_links=[…]` показывает вид каждой ссылки без пути и
+  query: `appid_attr`, `appid_attr_invalid`, `steam_app`, `pseudo`,
+  `other:<хост>`.
+
+### UNKNOWN
+
+- В какой форме текущий Givee отдаёт ссылку строки Wishlist авторизованному
+  пользователю. Источник 1 — адреса, скопированные владельцем; способ
+  копирования (адрес ссылки или адрес открывшейся страницы) не записан,
+  поэтому форма `href` в DOM не подтверждена. Ответ даст `label_links`
+  живого запуска.
+- Цель строки `1515:3`.

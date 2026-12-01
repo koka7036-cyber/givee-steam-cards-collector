@@ -681,8 +681,11 @@ email выполнялись, затем цикл останавливался �
   ложный `SUCCESS: all_supported_required_tasks_completed`;
 - задача без поддержки (кроме `STEAM_WISHLIST`) —
   `NEEDS_USER_ACTION: required_task_not_supported:<task_id>:<тип>`;
-- Wishlist без Steam-страницы или контекста —
-  `NEEDS_USER_ACTION: steam_context_missing:<task_id>`.
+- Wishlist без Steam-страницы —
+  `NEEDS_USER_ACTION: steam_context_missing:<task_id>`;
+- цель Wishlist не прочитана из строки задания —
+  `NEEDS_USER_ACTION: wishlist_target_unresolved:<task_id>:<причина>`
+  (`ede01d8`, раздел ниже).
 
 ### История итогов цикла (`ad2c36c`)
 
@@ -697,7 +700,7 @@ email выполнялись, затем цикл останавливался �
 | `stage` | Где остановился цикл | Действия на событии |
 |---------|----------------------|---------------------|
 | `precondition` | вход в Givee или Steam, CAPTCHA входа, загрузка страницы события | не выполнялись |
-| `eligibility` | событие этим циклом не выполнить: нет AppID, нет Wishlist, задача без поддержки, нет задач | не выполнялись |
+| `eligibility` | событие этим циклом не выполнить: нет AppID, нет Wishlist, задача без поддержки, нет задач, не прочитана цель Wishlist | не выполнялись |
 | `tasks` | выполнение или проверка задач | возможны |
 | `reward` | запрошено получение награды (`--claim-reward`) | выполнялись |
 | `complete` | все задачи подтверждены Givee, награда не запрашивалась | выполнялись |
@@ -713,7 +716,9 @@ email выполнялись, затем цикл останавливался �
   `steam_store_login_timeout`, `reward_results_incomplete`. Статус у всех —
   `NEEDS_USER_ACTION`, как и раньше;
 - блокер цикла: `no_tasks_found`, `required_task_not_supported:…`,
-  `steam_context_missing:…`;
+  `steam_context_missing:…`, `wishlist_target_unresolved:…`;
+- намерение перед действиями: `intent:tasks_started`,
+  `intent:reward_started` (`4414a1a`, раздел ниже);
 - остановка на задаче: `steam:<код обработчика Steam>` или
   `givee:<код верификатора Givee>`;
 - успех без награды: `all_supported_required_tasks_completed`;
@@ -782,3 +787,143 @@ Chromium и печатает выбранное событие, типы зад�
 
 `STEAM_WISHLIST` остаётся `PARTIALLY_SUPPORTED`. MVP не завершён: полный
 цикл на реальном аккаунте не подтверждён.
+
+## 01.12.2026 — Цель Wishlist из строки задания и запись намерения
+
+Ветка `feat/mvp-single-event-cycle-2026-12-01`. Givee и Steam из среды
+агента по-прежнему недоступны, поэтому всё ниже проверено только
+автономными тестами (в том числе офлайн-Chromium). Живого цикла не было.
+
+### Дефект: всем задачам Wishlist передавался AppID награды (`ede01d8`)
+
+Runner создавал один `SteamWishlistTaskContext` из AppID награды (первая
+ссылка `store.steampowered.com/app/` на странице, `event_analyzer`) и
+передавал его каждой задаче Wishlist. Это противоречит исследованию:
+в Promo #1508 три строки «Добавьте игру в список желаемого Steam» ведут на
+4529690, 3634320 и 5329820, а награда — 2792610
+(`docs/исследования/ИССЛЕДОВАНИЕ-GIVEE.md`, раздел 10.21: «AppID награды
+нельзя автоматически подставлять в строки … Wishlist»). На коде `70d7e4a`
+цикл с двумя такими задачами дважды добавлял в Wishlist игру-награду
+2792610. Givee такую задачу не засчитал бы, а в Wishlist аккаунта попала бы
+не та игра.
+
+Теперь цель читается из строки своей задачи до первого действия:
+
+1. `GiveeBrowserVerifier.steam_app_target(task, tasks)` находит строку тем
+   же правилом, что и проверка (`_task_rows`, номер вхождения), и читает
+   ссылки `.event-action-label a` этой строки. Ничего не кликается.
+2. Цель принимается только из двух форм, известных по сторонним
+   реализациям:
+   - атрибут `data-steam-wishlist-appid` (GiveawayCompanion
+     `421473ce`, auto-task `GiveeClub.ts` @ `567bdb32`, userscript
+     beltranamenabar `givee.club.user.js` @ `43a93ecf`);
+   - прямой `href` вида `http(s)://store.steampowered.com/app/<id>…`
+     (auto-task, исследование 10.21).
+3. Редиректы Givee и любые другие ссылки не открываются: их побочные
+   эффекты на стороне Givee UNKNOWN. GiveawayCompanion и auto-task
+   переходят по редиректу — проект этого сознательно не делает.
+4. Задаче создаётся свой контекст с каноническим адресом
+   `https://store.steampowered.com/app/<id>/` (без `snr` и query Givee).
+
+Причины `wishlist_target_unresolved:<task_id>:<причина>` (статус
+`NEEDS_USER_ACTION`, стадия истории `eligibility`, действий нет):
+
+| Причина | Значение |
+|---------|----------|
+| `target_not_found` | в строке нет ссылки |
+| `target_link_unrecognized` | ссылка не прямая Steam Store и без атрибута (например, редирект Givee) или атрибут не число |
+| `target_ambiguous` | в строке два разных AppID или AppID рядом с нераспознанной ссылкой |
+| `task_row_not_found`, `task_not_in_task_list` | строка задачи не найдена |
+| `browser_error:<тип>` | ошибка Playwright при чтении строки |
+
+Цикл разрешает цели всех задач Wishlist до первого действия: если хоть одна
+не прочитана, событие не трогается. Runner печатает
+`Wishlist target <task_id>: Steam app <id> (from the task row link).`, а при
+`wishlist_target_unresolved` — `Givee task row diagnostic …` каждой задачи
+Wishlist.
+
+В диагностике строки появилось поле `label_links=[…]`: вид каждой ссылки
+подписи без пути и query. Значения: `appid_attr`, `appid_attr_invalid`,
+`steam_app`, `pseudo` (пустой `href` или `#…`), `other:<хост>` (для
+относительной ссылки — `other:relative`); несколько признаков одной ссылки
+соединяются `+`. Пример: `label_links=[appid_attr+pseudo]`.
+
+`GiveeEventCycleRunner.run()` больше не принимает `steam_context`: этот
+внутренний API вызывает только runner. Старый `SteamWishlistCycleRunner`
+(явный контекст) не изменён.
+
+### Дефект: Wishlist-маркеры чужой страницы Steam (`ede01d8`)
+
+`SteamWishlistHandler` проверял состояние Wishlist на той странице, где
+оказался после `goto`. Если Steam перенаправлял на другое приложение или на
+витрину, видимая `#add_to_wishlist_area_success` чужого приложения давала
+ложный `SUCCESS: already_on_wishlist`, а кнопка чужого приложения могла быть
+нажата. Теперь после проверки входа и до любых маркеров адрес страницы
+сверяется с целью: тот же хост, путь `/app/<id>…` или
+`/agecheck/app/<id>…` с тем же AppID. Иначе —
+`NEEDS_USER_ACTION: steam_app_page_mismatch`, без клика (в истории —
+`steam:steam_app_page_mismatch`).
+
+### Запись намерения до первого действия (`4414a1a`)
+
+АРХИТЕКТУРА §8, шаг 1. Раньше итог цикла записывался только после его
+завершения. Если процесс останавливался между действием и записью (Ctrl+C,
+завершение процесса, сбой питания), в истории не оставалось строки, и
+auto-режим мог снова выбрать событие.
+
+Теперь перед первым действием стадии в `event_cycle_attempts` добавляется
+строка-намерение:
+
+| Когда | `status` | `stage` | `reason` |
+|-------|----------|---------|----------|
+| после всех проверок и разрешения целей Wishlist, до первого клика Steam или Givee | `NEEDS_USER_ACTION` | `tasks` | `intent:tasks_started` |
+| перед шагом награды (`--claim-reward`) | `NEEDS_USER_ACTION` | `reward` | `intent:reward_started` |
+
+Обычный запуск дописывает после неё строку итога. Если последняя строка
+события — намерение, запуск был прерван: состояние Givee и Steam нужно
+проверить вручную. Статус `NEEDS_USER_ACTION` выбран потому, что именно это
+значение остаётся при аварии. Схема таблицы не меняется (стадии `tasks` и
+`reward` уже допустимы), миграция не нужна. Как любая стадия кроме
+`precondition`, строка-намерение исключает событие из auto-режима.
+
+Если строку-намерение записать не удалось (ошибка SQLite), цикл
+останавливается до действия: `FAILED: unexpected_error:<тип>`, стадия
+`precondition`. События, остановленные до действий (`precondition`,
+`eligibility`), строку-намерение не получают.
+
+Механизм: `GiveeEventCycleRunner.run(before_first_action=…)` вызывает хук один
+раз после проверок; runner входит в стадию через
+`_CycleProgress.enter_action_stage()`, которая сначала пишет намерение, затем
+меняет стадию. Без `--history-db` намерение не пишется, как и итог.
+
+### Тесты
+
+- `python -m pytest`: 282 passed, 6 deselected (live-тесты).
+- Chromium: 21 passed. Новые офлайн-тесты строят строки Givee с прямой
+  ссылкой, с `data-steam-wishlist-appid` и `href="#"`, с редиректом Givee, с
+  чужим хостом `store.steampowered.com.evil.test`, без ссылки и с двумя
+  AppID; проверяют, что на странице нет кликов и запросов проверки, а путь и
+  query ссылки не попадают в диагностику.
+- Новые тесты Steam handler падают на `70d7e4a`; новые тесты намерения —
+  на `ede01d8`. Дефект AppID награды воспроизведён на `70d7e4a`
+  отдельным скриптом.
+
+### UNKNOWN
+
+- какую игру указывает строка `1515:3` (текст «Wishlist this game» может
+  означать игру-награду 5080410, но это не проверено) и в какой форме
+  Givee сейчас отдаёт ссылку строки: прямой Store, атрибут или редирект.
+  Ответ даст живой запуск: строки `Wishlist target …` или
+  `label_links=[…]`;
+- на авторизованной странице первая ссылка Store может оказаться ссылкой
+  задания, а не награды: `event_analyzer._find_app_url` берёт первую
+  ссылку `store.steampowered.com/app/` на странице. В цикле AppID награды
+  теперь нужен только как условие запуска (`steam_app_not_resolved`) и для
+  страницы проверки входа в Steam, поэтому цель Wishlist от него не
+  зависит. Auto-режим фильтрует карточки по анонимной странице, где ссылки
+  строк #1508 вели на вход Givee (исследование, раздел 10.6); порядок
+  ссылок на других событиях UNKNOWN;
+- засчитывает ли Givee задачу Wishlist для игры, которая уже в библиотеке;
+- форма кнопки Wishlist у игр «coming soon» (цели #1508 были именно такими).
+
+`STEAM_WISHLIST` остаётся `PARTIALLY_SUPPORTED`. MVP не завершён.
