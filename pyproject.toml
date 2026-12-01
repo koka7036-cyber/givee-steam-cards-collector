@@ -23,9 +23,9 @@ givee-collector = "givee_collector.app:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+addopts = '-q -m "not integration"'
 markers = [
-    "integration: tests that require external services or live browser state",
+    "integration: live tests that need external sites (givee.club, Steam); excluded by default, run with: python -m pytest -m integration",
 ]
 
 [tool.setuptools.packages.find]
