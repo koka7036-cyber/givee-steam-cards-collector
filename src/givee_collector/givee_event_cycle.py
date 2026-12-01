@@ -1,8 +1,9 @@
 """Execute one complete Givee event cycle for currently supported task types.
 
-The cycle is intentionally conservative: only tasks with explicit capabilities
-are executed. Steam Wishlist uses the Steam-side handler first; email and
-Steam-level tasks use Givee's normal browser verification button.
+The cycle is intentionally conservative: it starts only when every task has an
+explicit capability, so an event is never partially executed. Steam Wishlist
+uses the Steam-side handler first; email and Steam-level tasks use Givee's
+normal browser verification button.
 """
 
 from __future__ import annotations
@@ -36,6 +37,25 @@ class GiveeTaskCycleResult:
     reason: str
 
 
+def cycle_task_blocker(
+    tasks: tuple[GiveeTask, ...],
+    registry: TaskCapabilityRegistry | None = None,
+) -> str | None:
+    """Return why the cycle cannot complete these tasks, or None if it can.
+
+    Only event content is checked here; runtime context is checked by the
+    runner. An empty task list is a blocker: there is nothing to verify.
+    """
+    if not tasks:
+        return "no_tasks_found"
+    registry = registry or TaskCapabilityRegistry()
+    for task in tasks:
+        capability = registry.assess(task).capability
+        if capability.status != "SUPPORTED" and task.type != "STEAM_WISHLIST":
+            return f"required_task_not_supported:{task.task_id}:{task.type}"
+    return None
+
+
 class GiveeEventCycleRunner:
     """Run every required task for an event when a handler is supported."""
 
@@ -59,7 +79,29 @@ class GiveeEventCycleRunner:
         steam_page: Page | None,
         steam_context: SteamWishlistTaskContext | None,
     ) -> GiveeTaskCycleResult:
-        """Execute all required tasks, preserving each task instance."""
+        """Execute all required tasks, preserving each task instance.
+
+        Every task is checked before the first action, so an event that the
+        cycle cannot complete is left untouched instead of partially done.
+        """
+        blocker = cycle_task_blocker(tasks, self._registry)
+        if blocker is None and (steam_page is None or steam_context is None):
+            blocker = next(
+                (
+                    f"steam_context_missing:{task.task_id}"
+                    for task in tasks
+                    if task.type == "STEAM_WISHLIST"
+                ),
+                None,
+            )
+        if blocker is not None:
+            return GiveeTaskCycleResult(
+                status="NEEDS_USER_ACTION",
+                task_results=(),
+                givee_results=(),
+                reason=blocker,
+            )
+
         task_results: list[TaskExecutionResult] = []
         givee_results: list[GiveeVerificationResult] = []
         verifier = self._verifier_factory(
@@ -68,26 +110,8 @@ class GiveeEventCycleRunner:
         )
 
         for task in tasks:
-            capability = self._registry.assess(task).capability
-            if capability.status != "SUPPORTED" and task.type != "STEAM_WISHLIST":
-                return GiveeTaskCycleResult(
-                    status="NEEDS_USER_ACTION",
-                    task_results=tuple(task_results),
-                    givee_results=tuple(givee_results),
-                    reason=(
-                        f"required_task_not_supported:{task.task_id}:"
-                        f"{task.type}"
-                    ),
-                )
-
             if task.type == "STEAM_WISHLIST":
-                if steam_page is None or steam_context is None:
-                    return GiveeTaskCycleResult(
-                        status="NEEDS_USER_ACTION",
-                        task_results=tuple(task_results),
-                        givee_results=tuple(givee_results),
-                        reason=f"steam_context_missing:{task.task_id}",
-                    )
+                # The preflight above guarantees the Steam page and context.
                 steam_result = await self._wishlist_handler.execute(
                     task,
                     steam_page,
