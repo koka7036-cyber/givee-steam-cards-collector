@@ -1,4 +1,5 @@
 import asyncio
+import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -10,6 +11,7 @@ from givee_collector.task_parser import GiveeTask
 
 
 SUCCESS = GiveeBrowserVerifier.TASK_SUCCESS_SELECTOR
+UNVERIFIED = GiveeBrowserVerifier.UNVERIFIED_CONTROL_SELECTOR
 CHECKING = GiveeBrowserVerifier.CHECKING_SELECTOR
 AUTH = GiveeBrowserVerifier.AUTH_CONTROL_SELECTOR
 VISIBLE_CONTROLS = f"{GiveeBrowserVerifier.TASK_BUTTON_SELECTOR}:visible"
@@ -66,7 +68,9 @@ class FakeRow:
 
     The timeline advances each time the verifier reads the checking marker;
     the first entry is the state before any click and the last one persists.
-    States: ``idle``, ``checking`` and ``verified``.
+    States: ``idle`` (check control only), ``checking``, ``verified``
+    (verified marker only), ``both`` (verified marker next to a check
+    control) and ``empty`` (neither).
     """
 
     def __init__(
@@ -77,6 +81,7 @@ class FakeRow:
         auth: bool = False,
         click_error: Exception | None = None,
         poll_error: Exception | None = None,
+        read_error: Exception | None = None,
     ) -> None:
         self.state = timeline[0]
         self.timeline = list(timeline)
@@ -84,6 +89,7 @@ class FakeRow:
         self.auth = auth
         self.click_error = click_error
         self.poll_error = poll_error
+        self.read_error = read_error
         self.clicks = 0
 
     def locator(self, selector: str):
@@ -93,6 +99,8 @@ class FakeRow:
         return FakeControls(self)
 
     def shows(self, selector: str) -> bool:
+        if self.read_error is not None:
+            raise self.read_error
         if self.clicks and self.poll_error is not None:
             raise self.poll_error
         if selector == CHECKING:
@@ -100,7 +108,9 @@ class FakeRow:
                 self.state = self.timeline.pop(0)
             return self.state == "checking"
         if selector == SUCCESS:
-            return self.state == "verified"
+            return self.state in {"verified", "both"}
+        if selector == UNVERIFIED:
+            return self.state in {"idle", "checking", "both"}
         assert selector == AUTH
         return self.auth
 
@@ -195,11 +205,16 @@ def wishlist_task(task_id: str, description: str = WISHLIST) -> GiveeTask:
     return givee_task(task_id, description)
 
 
-def verify_single(row: FakeRow, **options):
-    task = wishlist_task("1515:3")
+def make_verifier(page, **options) -> GiveeBrowserVerifier:
     options.setdefault("checking_grace_ms", 0)
     options.setdefault("poll_ms", 1)
-    verifier = GiveeBrowserVerifier(FakePage([(WISHLIST, row)]), **options)
+    options.setdefault("settle_ms", 0)
+    return GiveeBrowserVerifier(page, **options)
+
+
+def verify_single(row: FakeRow, **options):
+    task = wishlist_task("1515:3")
+    verifier = make_verifier(FakePage([(WISHLIST, row)]), **options)
     return asyncio.run(verifier.verify_task(task, (task,)))
 
 
@@ -222,6 +237,47 @@ def test_verify_task_fails_when_check_ends_without_verified_state() -> None:
     assert result.status == "FAILED"
     assert result.reason == "not_verified_after_check"
     assert "did not show a verified state for task 1515:3" in result.message
+    assert row.clicks == 1
+
+
+def test_verify_task_waits_for_marker_shown_after_checking_ends() -> None:
+    row = FakeRow(("idle", "checking", "idle", "idle", "verified"))
+
+    result = verify_single(row, settle_ms=10_000)
+
+    assert result.status == "SUCCESS"
+    assert result.reason == "verified_after_check"
+    assert row.clicks == 1
+
+
+def test_verify_task_fails_only_after_the_settle_window() -> None:
+    row = FakeRow(("idle", "checking", "idle"))
+
+    started = time.monotonic()
+    result = verify_single(row, settle_ms=80, poll_ms=5)
+
+    assert result.reason == "not_verified_after_check"
+    assert time.monotonic() - started >= 0.08
+    assert row.clicks == 1
+
+
+@pytest.mark.parametrize(
+    ("timeline", "reason"),
+    [
+        (("idle", "checking", "empty"), "result_unrecognized"),
+        (("idle", "checking", "both"), "verification_state_ambiguous"),
+    ],
+)
+def test_verify_task_does_not_guess_an_unclear_row_after_check(
+    timeline: tuple[str, ...],
+    reason: str,
+) -> None:
+    row = FakeRow(timeline)
+
+    result = verify_single(row)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == reason
     assert row.clicks == 1
 
 
@@ -279,17 +335,30 @@ def test_verify_task_does_not_repeat_check_when_result_is_unknown(
         ),
     ],
 )
-def test_verify_task_reports_browser_error_without_retrying(
+def test_verify_task_hands_unknown_outcome_after_click_to_user(
     row: FakeRow,
     click_sent: str,
 ) -> None:
     result = verify_single(row)
 
-    assert result.status == "FAILED"
+    assert result.status == "NEEDS_USER_ACTION"
     assert result.reason == "browser_error:Error"
     assert f"check click sent: {click_sent}" in result.message
+    assert "not repeated" in result.message
     assert "ERR_INTERNET_DISCONNECTED" not in result.message
     assert row.clicks == 1
+
+
+def test_verify_task_fails_on_browser_error_before_any_click() -> None:
+    row = FakeRow(read_error=PlaywrightError("net::ERR_INTERNET_DISCONNECTED"))
+
+    result = verify_single(row)
+
+    assert result.status == "FAILED"
+    assert result.reason == "browser_error:Error"
+    assert "check click sent: no" in result.message
+    assert "ERR_INTERNET_DISCONNECTED" not in result.message
+    assert row.clicks == 0
 
 
 def test_verify_task_does_not_click_an_already_verified_row() -> None:
@@ -302,14 +371,20 @@ def test_verify_task_does_not_click_an_already_verified_row() -> None:
     assert row.clicks == 0
 
 
+def test_verified_marker_next_to_check_control_is_not_success() -> None:
+    row = FakeRow(("both",))
+
+    result = verify_single(row)
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "verification_state_ambiguous"
+    assert row.clicks == 0
+
+
 def test_repeated_verification_of_a_verified_row_sends_one_check() -> None:
     task = wishlist_task("1515:3")
     row = FakeRow(("idle", "checking", "verified"))
-    verifier = GiveeBrowserVerifier(
-        FakePage([(WISHLIST, row)]),
-        checking_grace_ms=0,
-        poll_ms=1,
-    )
+    verifier = make_verifier(FakePage([(WISHLIST, row)]))
 
     first = asyncio.run(verifier.verify_task(task, (task,)))
     second = asyncio.run(verifier.verify_task(task, (task,)))
@@ -332,11 +407,7 @@ def test_neighbor_verified_row_does_not_verify_current_task() -> None:
     wishlist_row = FakeRow(("idle", "checking", "idle"))
     email = givee_task("1515:1", EMAIL, "GIVEE_EMAIL")
     wishlist = wishlist_task("1515:3")
-    verifier = GiveeBrowserVerifier(
-        FakePage([(EMAIL, email_row), (WISHLIST, wishlist_row)]),
-        checking_grace_ms=0,
-        poll_ms=1,
-    )
+    verifier = make_verifier(FakePage([(EMAIL, email_row), (WISHLIST, wishlist_row)]))
 
     result = asyncio.run(verifier.verify_task(wishlist, (email, wishlist)))
 
@@ -362,7 +433,7 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
     page = FakePage([(WISHLIST, first_row), (WISHLIST, second_row)])
     first = wishlist_task("1508:5")
     second = wishlist_task("1508:7")
-    verifier = GiveeBrowserVerifier(page, checking_grace_ms=0, poll_ms=1)
+    verifier = make_verifier(page)
 
     result = asyncio.run(verifier.verify_task(second, (first, second)))
 
@@ -372,6 +443,25 @@ def test_verify_task_targets_repeated_wishlist_occurrence() -> None:
     assert set(page.table.filtered.selected) == {1}
     assert first_row.clicks == 0
     assert second_row.clicks == 1
+
+
+def test_longer_description_containing_the_task_text_is_not_its_row() -> None:
+    longer_row = FakeRow(("verified",))
+    own_row = FakeRow(("idle", "checking", "idle"))
+    longer = wishlist_task("1515:2", "Wishlist Portal 2 on Steam")
+    own = wishlist_task("1515:3", "Wishlist Portal")
+    page = FakePage(
+        [("Wishlist Portal 2 on Steam", longer_row), ("Wishlist Portal", own_row)]
+    )
+
+    result = asyncio.run(make_verifier(page).verify_task(own, (longer, own)))
+
+    assert result.status == "FAILED"
+    assert result.reason == "not_verified_after_check"
+    assert page.table.filtered is not None
+    assert set(page.table.filtered.selected) == {1}
+    assert longer_row.clicks == 0
+    assert own_row.clicks == 1
 
 
 def test_collect_action_results_reads_only_nonempty_data_result_values() -> None:
@@ -401,7 +491,7 @@ def test_verify_all_counts_only_rows_checked_in_this_run() -> None:
             ("Follow curator", FakeRow(("idle", "checking", "idle"))),
         ]
     )
-    verifier = GiveeBrowserVerifier(page, checking_grace_ms=0, poll_ms=1)
+    verifier = make_verifier(page)
 
     result = asyncio.run(verifier.verify_all())
 
@@ -444,3 +534,22 @@ def test_verify_all_stops_for_manual_captcha_action() -> None:
     assert "CAPTCHA requires configuration or manual action" in result.message
     assert row.clicks == 1
     solve.assert_awaited_once()
+
+
+def test_unsolved_captcha_after_click_is_handed_to_user() -> None:
+    row = FakeRow(("idle", "verified"))
+    captcha_result = CaptchaPageResult(
+        status="FAILED",
+        challenge_type="hcaptcha",
+        message="CAPTCHA provider did not return a usable token: ERROR_CAPTCHA_UNSOLVABLE.",
+    )
+    with patch(
+        "givee_collector.givee_verification.solve_page_captcha",
+        new=AsyncMock(return_value=captcha_result),
+    ):
+        result = verify_single(row, captcha_provider=object())
+
+    assert result.status == "NEEDS_USER_ACTION"
+    assert result.reason == "captcha_failed"
+    assert "not repeated" in result.message
+    assert row.clicks == 1

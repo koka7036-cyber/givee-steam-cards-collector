@@ -21,7 +21,10 @@ CHECK_URL = "https://givee.test/en/event/check"
 
 PAGE_TEMPLATE = """<!doctype html>
 <html><head>
-<style>.glyphicon { display: inline-block; width: 14px; height: 14px; }</style>
+<style>
+.glyphicon { display: inline-block; width: 14px; height: 14px; }
+.invisible { visibility: hidden; }
+</style>
 </head><body>
 <div class="event-actions"><table><tbody>
 <tr>
@@ -32,12 +35,14 @@ PAGE_TEMPLATE = """<!doctype html>
       <i class="glyphicon glyphicon-ok"></i></button>
   </td>
 </tr>
+__EXTRA_ROWS__
 <tr data-result-holder>
   <td class="event-action-icon"><i class="fa fa-steam"></i></td>
   <td class="event-action-label">
     <a href="https://store.steampowered.com/app/1/?snr=private-query">Wishlist this game on Steam store</a>
   </td>
   <td class="event-action-buttons">
+    __EXTRA_BUTTONS__
     <button type="button" class="btn btn-xs btn-default" data-type="steam.game.wishlist">
       <i class="glyphicon glyphicon-refresh"></i></button>
   </td>
@@ -47,6 +52,7 @@ PAGE_TEMPLATE = """<!doctype html>
 <script>
 window.clicks = {};
 const checkingTarget = __CHECKING_TARGET__;
+const restyleDelayMs = __RESTYLE_DELAY_MS__;
 document.querySelectorAll('.event-action-buttons button').forEach(button => {
   button.addEventListener('click', () => {
     const type = button.dataset.type;
@@ -54,12 +60,14 @@ document.querySelectorAll('.event-action-buttons button').forEach(button => {
     const row = button.closest('tr');
     const target = checkingTarget === 'button' ? button : button.closest(checkingTarget);
     target.classList.add('event-action-checking');
+    const restyle = () => {
+      button.classList.replace('btn-default', 'btn-success');
+      row.setAttribute('data-result', 'opaque-result-value');
+    };
     const finish = success => setTimeout(() => {
       target.classList.remove('event-action-checking');
-      if (success) {
-        button.classList.replace('btn-default', 'btn-success');
-        row.setAttribute('data-result', 'opaque-result-value');
-      }
+      if (success && restyleDelayMs > 0) setTimeout(restyle, restyleDelayMs);
+      else if (success) restyle();
     }, 300);
     fetch('/en/event/check', {method: 'POST', body: 'type=' + type})
       .then(response => response.json())
@@ -91,9 +99,23 @@ WISHLIST_TASK = GiveeTask(
 TASKS = (EMAIL_TASK, WISHLIST_TASK)
 
 
-async def _with_givee_page(scenario, *, check_succeeds: bool, checking_target: str = "tr"):
+async def _with_givee_page(
+    scenario,
+    *,
+    check_succeeds: bool,
+    checking_target: str = "tr",
+    extra_rows: str = "",
+    extra_buttons: str = "",
+    restyle_delay_ms: int = 0,
+    settle_ms: int = 300,
+):
     check_requests: list[str] = []
-    html = PAGE_TEMPLATE.replace("__CHECKING_TARGET__", json.dumps(checking_target))
+    html = (
+        PAGE_TEMPLATE.replace("__CHECKING_TARGET__", json.dumps(checking_target))
+        .replace("__RESTYLE_DELAY_MS__", str(restyle_delay_ms))
+        .replace("__EXTRA_ROWS__", extra_rows)
+        .replace("__EXTRA_BUTTONS__", extra_buttons)
+    )
 
     async def serve_event(route) -> None:
         await route.fulfill(body=html, content_type="text/html")
@@ -117,7 +139,9 @@ async def _with_givee_page(scenario, *, check_succeeds: bool, checking_target: s
             await page.route(EVENT_URL, serve_event)
             await page.route(CHECK_URL, serve_check)
             await page.goto(EVENT_URL)
-            verifier = GiveeBrowserVerifier(page, timeout_ms=3_000, poll_ms=20)
+            verifier = GiveeBrowserVerifier(
+                page, timeout_ms=3_000, poll_ms=20, settle_ms=settle_ms
+            )
             return await scenario(page, verifier), check_requests
         finally:
             await browser.close()
@@ -174,10 +198,103 @@ def test_row_diagnostic_reports_markers_without_text_links_or_results() -> None:
     assert before == (
         "url=givee.test/en/event/1515; row=1/1; "
         "controls=[button.btn.btn-xs.btn-default[data-type=steam.game.wishlist]]; "
-        "checking=absent; verified_marker=absent; auth_control=absent; "
-        "data_result=absent"
+        "checking=absent; verified_marker=absent; unverified_control=visible; "
+        "auth_control=absent; data_result=absent"
     )
     assert "verified_marker=visible" in after
+    assert "unverified_control=absent" in after
     assert "data_result=present" in after
     for leaked in ("Wishlist this game", "steampowered", "private-query", "opaque-result"):
         assert leaked not in before + after
+
+
+def _verify_wishlist(tasks=TASKS):
+    async def scenario(page, verifier):
+        result = await verifier.verify_task(WISHLIST_TASK, tasks)
+        return result, await page.evaluate("window.clicks")
+
+    return scenario
+
+
+def test_hidden_success_marker_is_not_taken_as_verified() -> None:
+    (result, clicks), requests = asyncio.run(
+        _with_givee_page(
+            _verify_wishlist(),
+            check_succeeds=False,
+            extra_buttons=(
+                '<a class="btn btn-xs btn-success invisible" href="#">'
+                '<i class="glyphicon glyphicon-ok"></i></a>'
+            ),
+        )
+    )
+
+    assert (result.status, result.reason) == ("FAILED", "not_verified_after_check")
+    assert clicks == {"steam.game.wishlist": 1}
+    assert len(requests) == 1
+
+
+def test_success_styled_link_next_to_check_control_is_ambiguous() -> None:
+    (result, clicks), requests = asyncio.run(
+        _with_givee_page(
+            _verify_wishlist(),
+            check_succeeds=True,
+            extra_buttons=(
+                '<a class="btn btn-xs btn-success" '
+                'href="https://store.steampowered.com/app/1/">Open</a>'
+            ),
+        )
+    )
+
+    assert (result.status, result.reason) == (
+        "NEEDS_USER_ACTION",
+        "verification_state_ambiguous",
+    )
+    assert clicks == {}
+    assert requests == []
+
+
+def test_marker_restyled_after_checking_ends_is_verified() -> None:
+    (result, clicks), requests = asyncio.run(
+        _with_givee_page(
+            _verify_wishlist(),
+            check_succeeds=True,
+            restyle_delay_ms=400,
+            settle_ms=1_500,
+        )
+    )
+
+    assert (result.status, result.reason) == ("SUCCESS", "verified_after_check")
+    assert clicks == {"steam.game.wishlist": 1}
+    assert len(requests) == 1
+
+
+def test_verified_row_containing_the_task_text_is_not_the_task_row() -> None:
+    longer = GiveeTask(
+        task_id="1515:2",
+        type="STEAM_WISHLIST",
+        target="steam_game",
+        parameters=(),
+        required=True,
+        status="DISCOVERED",
+        source_description="Also wishlist this game on Steam store and follow the developer",
+    )
+    extra_row = """<tr>
+  <td class="event-action-icon"><i class="fa fa-steam"></i></td>
+  <td class="event-action-label"><a href="#">Also wishlist this game on Steam store and follow the developer</a></td>
+  <td class="event-action-buttons">
+    <button type="button" class="btn btn-xs btn-success" data-type="steam.game.bundle">
+      <i class="glyphicon glyphicon-ok"></i></button>
+  </td>
+</tr>"""
+
+    (result, clicks), requests = asyncio.run(
+        _with_givee_page(
+            _verify_wishlist((EMAIL_TASK, longer, WISHLIST_TASK)),
+            check_succeeds=False,
+            extra_rows=extra_row,
+        )
+    )
+
+    assert (result.status, result.reason) == ("FAILED", "not_verified_after_check")
+    assert clicks == {"steam.game.wishlist": 1}
+    assert len(requests) == 1

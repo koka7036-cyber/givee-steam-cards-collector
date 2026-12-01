@@ -8,6 +8,8 @@ Every decision is scoped to one task row. Row markers are read with native CSS
 matching (``Element.matches``) over the row's descendants: Playwright's scoped
 CSS ignores ancestor classes placed on the scope element itself, so a
 ``.event-action-checking`` class on the row or the table would be missed.
+Marker visibility follows Playwright's rule (rendered non-empty box and
+``visibility: visible``), the same rule its ``:visible`` uses for the control.
 """
 
 from __future__ import annotations
@@ -29,14 +31,27 @@ from .task_parser import GiveeTask
 
 VerificationStatus = Literal["SUCCESS", "FAILED", "SKIPPED", "NEEDS_USER_ACTION"]
 
-_VISIBLE_MATCH_SCRIPT = """(elements, selector) => elements.some(element =>
-    element.matches(selector)
-    && !!(element.offsetWidth || element.offsetHeight || element.getClientRects().length))"""
+_VISIBLE_FUNCTION = """element => {
+        if (element.checkVisibility && !element.checkVisibility()) return false;
+        if (getComputedStyle(element).visibility !== 'visible') return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+    }"""
 
-_ROW_DIAGNOSTIC_SCRIPT = """(elements, selectors) => {
-    const visible = element => !!(
-        element.offsetWidth || element.offsetHeight || element.getClientRects().length
-    );
+_VISIBLE_MATCH_SCRIPT = (
+    """(elements, selector) => {
+    const visible = """
+    + _VISIBLE_FUNCTION
+    + """;
+    return elements.some(element => element.matches(selector) && visible(element));
+}"""
+)
+
+_ROW_DIAGNOSTIC_SCRIPT = (
+    """(elements, selectors) => {
+    const visible = """
+    + _VISIBLE_FUNCTION
+    + """;
     const state = selector => {
         const matched = elements.filter(element => element.matches(selector));
         if (matched.length === 0) return 'absent';
@@ -53,10 +68,12 @@ _ROW_DIAGNOSTIC_SCRIPT = """(elements, selectors) => {
             })),
         checking: state(selectors.checking),
         verified: state(selectors.verified),
+        unverified: state(selectors.unverified),
         auth: state(selectors.auth),
         dataResult: elements.some(element => element.hasAttribute('data-result')),
     };
 }"""
+)
 
 _DIAGNOSTIC_CONTROL_LIMIT = 6
 
@@ -84,6 +101,12 @@ class GiveeBrowserVerifier:
     # Independent Givee userscripts treat a success-styled control in the
     # buttons cell as a completed row (INFERRED, not observed live yet).
     TASK_SUCCESS_SELECTOR = ".event-action-buttons .btn-success"
+    # A check control outside any success-styled control. Next to a visible
+    # success marker it makes the row state ambiguous.
+    UNVERIFIED_CONTROL_SELECTOR = (
+        ".event-action-buttons .glyphicon-refresh"
+        ":not(.event-action-buttons .btn-success *)"
+    )
     # Anonymous visitors get links to the Givee login page instead of checks.
     AUTH_CONTROL_SELECTOR = '.event-action-buttons a[href*="/account/auth"]'
 
@@ -95,14 +118,24 @@ class GiveeBrowserVerifier:
         timeout_ms: int = 30_000,
         captcha_provider: CaptchaProvider | None = None,
         poll_ms: int = 100,
+        settle_ms: int = 3_000,
     ) -> None:
+        """Create a verifier for one Givee page.
+
+        ``settle_ms`` is how long a row may take to show its final marker after
+        the checking indicator disappears. How fast Givee restyles the row is
+        UNKNOWN, so the default is conservative.
+        """
         if poll_ms <= 0:
             raise ValueError("poll_ms must be > 0")
+        if settle_ms < 0:
+            raise ValueError("settle_ms must be >= 0")
         self._page = page
         self._checking_grace_ms = checking_grace_ms
         self._timeout_ms = timeout_ms
         self._captcha_provider = captcha_provider
         self._poll_ms = poll_ms
+        self._settle_ms = settle_ms
 
     async def verify_task(
         self,
@@ -218,6 +251,7 @@ class GiveeBrowserVerifier:
                     ),
                     "checking": self.CHECKING_SELECTOR,
                     "verified": self.TASK_SUCCESS_SELECTOR,
+                    "unverified": self.UNVERIFIED_CONTROL_SELECTOR,
                     "auth": self.AUTH_CONTROL_SELECTOR,
                 },
             )
@@ -235,6 +269,7 @@ class GiveeBrowserVerifier:
                 f"controls=[{', '.join(controls)}]",
                 f"checking={state['checking']}",
                 f"verified_marker={state['verified']}",
+                f"unverified_control={state['unverified']}",
                 f"auth_control={state['auth']}",
                 f"data_result={'present' if state['dataResult'] else 'absent'}",
             ]
@@ -246,10 +281,17 @@ class GiveeBrowserVerifier:
         task: GiveeTask,
         tasks: tuple[GiveeTask, ...],
     ) -> tuple[Locator, int] | None:
-        """Return the rows sharing the task description and its occurrence."""
+        """Return the rows Givee matches for the task and its occurrence.
+
+        ``filter(has_text=...)`` is a case-insensitive substring match, so a
+        row whose description contains this one (e.g. "Wishlist Portal 2" for
+        "Wishlist Portal") is also selected. The occurrence is counted with the
+        same rule over the task list to land on the task's own row.
+        """
+        needle = _normalize_text(task.source_description)
         matching_tasks = [
             item for item in tasks
-            if item.source_description == task.source_description
+            if needle in _normalize_text(item.source_description)
         ]
         if task not in matching_tasks:
             return None
@@ -267,6 +309,8 @@ class GiveeBrowserVerifier:
                 return self._login_result()
 
             if await self._row_shows(row, self.TASK_SUCCESS_SELECTOR):
+                if await self._row_shows(row, self.UNVERIFIED_CONTROL_SELECTOR):
+                    return self._ambiguous_result(label)
                 return GiveeVerificationResult(
                     status="SUCCESS",
                     verified_tasks=1,
@@ -318,7 +362,11 @@ class GiveeBrowserVerifier:
             return self._browser_error_result(label, exc, click_sent=click_sent)
 
     async def _solve_captcha(self, label: str) -> GiveeVerificationResult | None:
-        """Solve a CAPTCHA presented by the normal flow, or stop safely."""
+        """Solve a CAPTCHA presented after the check click, or stop safely.
+
+        The click was already sent, so an unsolved CAPTCHA leaves the check
+        result unknown: it is handed to the user instead of reported as FAILED.
+        """
         if self._captcha_provider is None:
             return None
 
@@ -329,11 +377,12 @@ class GiveeBrowserVerifier:
         )
         if captcha_result.status == "FAILED":
             return GiveeVerificationResult(
-                status="FAILED",
+                status="NEEDS_USER_ACTION",
                 verified_tasks=0,
                 message=(
                     f"Givee CAPTCHA solving failed for task {label}: "
-                    f"{captcha_result.message}"
+                    f"{captcha_result.message} The check result is unknown "
+                    "and the check was not repeated."
                 ),
                 reason="captcha_failed",
             )
@@ -356,8 +405,15 @@ class GiveeBrowserVerifier:
         *,
         saw_checking: bool = False,
     ) -> GiveeVerificationResult:
-        """Poll one row until Givee shows a result; never re-send the check."""
+        """Poll one row until Givee shows a result; never re-send the check.
+
+        Once the checking indicator is gone (or a verified marker appears) the
+        row gets ``settle_ms`` to reach its final look. A lone verified marker
+        ends the wait at once; otherwise the state at the end of that window
+        decides: a check control alone is FAILED, anything else is unknown.
+        """
         deadline = time.monotonic() + self._timeout_ms / 1000
+        settle_deadline: float | None = None
 
         while True:
             if await self._login_required():
@@ -365,20 +421,25 @@ class GiveeBrowserVerifier:
 
             if await self._row_shows(row, self.CHECKING_SELECTOR):
                 saw_checking = True
-            elif await self._row_shows(row, self.TASK_SUCCESS_SELECTOR):
-                return self._verified_result(label)
-            elif saw_checking:
-                # Givee may restyle the control shortly after the spinner stops.
-                await asyncio.sleep(self._checking_grace_ms / 1000)
-                if await self._row_shows(row, self.TASK_SUCCESS_SELECTOR):
+                settle_deadline = None
+            else:
+                verified = await self._row_shows(row, self.TASK_SUCCESS_SELECTOR)
+                unverified = await self._row_shows(
+                    row, self.UNVERIFIED_CONTROL_SELECTOR
+                )
+                if verified and not unverified:
                     return self._verified_result(label)
-                if not await self._row_shows(row, self.CHECKING_SELECTOR):
-                    return GiveeVerificationResult(
-                        status="FAILED",
-                        verified_tasks=0,
-                        message=f"Givee did not show a verified state for task {label}.",
-                        reason="not_verified_after_check",
-                    )
+                if saw_checking or verified:
+                    now = time.monotonic()
+                    if settle_deadline is None:
+                        settle_deadline = now + self._settle_ms / 1000
+                    if now >= settle_deadline:
+                        return self._settled_result(
+                            label, verified=verified, unverified=unverified
+                        )
+                    await asyncio.sleep(self._poll_ms / 1000)
+                    continue
+                settle_deadline = None
 
             if time.monotonic() >= deadline:
                 if saw_checking:
@@ -425,6 +486,47 @@ class GiveeBrowserVerifier:
         )
 
     @staticmethod
+    def _ambiguous_result(label: str) -> GiveeVerificationResult:
+        return GiveeVerificationResult(
+            status="NEEDS_USER_ACTION",
+            verified_tasks=0,
+            message=(
+                f"Givee task {label} shows a verified marker next to a "
+                "verification button; refusing to guess the task state."
+            ),
+            reason="verification_state_ambiguous",
+        )
+
+    @classmethod
+    def _settled_result(
+        cls,
+        label: str,
+        *,
+        verified: bool,
+        unverified: bool,
+    ) -> GiveeVerificationResult:
+        """Classify a row that kept a non-final look for the settle window."""
+        if verified:
+            return cls._ambiguous_result(label)
+        if unverified:
+            return GiveeVerificationResult(
+                status="FAILED",
+                verified_tasks=0,
+                message=f"Givee did not show a verified state for task {label}.",
+                reason="not_verified_after_check",
+            )
+        return GiveeVerificationResult(
+            status="NEEDS_USER_ACTION",
+            verified_tasks=0,
+            message=(
+                f"Givee finished the check for task {label}, but the row shows "
+                "neither a verified marker nor a verification button; the "
+                "result is unknown and the check was not repeated."
+            ),
+            reason="result_unrecognized",
+        )
+
+    @staticmethod
     def _login_result() -> GiveeVerificationResult:
         return GiveeVerificationResult(
             status="NEEDS_USER_ACTION",
@@ -441,17 +543,34 @@ class GiveeBrowserVerifier:
         click_sent: str,
     ) -> GiveeVerificationResult:
         # Only the error type is reported: Playwright messages can embed
-        # page markup and URLs.
+        # page markup and URLs. Once a click may have been sent, Givee may have
+        # processed the check, so the outcome is unknown rather than FAILED.
         error_type = type(exc).__name__
+        if click_sent == "no":
+            return GiveeVerificationResult(
+                status="FAILED",
+                verified_tasks=0,
+                message=(
+                    f"Browser error during Givee verification of task {label} "
+                    f"(check click sent: no): {error_type}."
+                ),
+                reason=f"browser_error:{error_type}",
+            )
         return GiveeVerificationResult(
-            status="FAILED",
+            status="NEEDS_USER_ACTION",
             verified_tasks=0,
             message=(
                 f"Browser error during Givee verification of task {label} "
-                f"(check click sent: {click_sent}): {error_type}."
+                f"(check click sent: {click_sent}): {error_type}. The check "
+                "result is unknown and the check was not repeated."
             ),
             reason=f"browser_error:{error_type}",
         )
+
+
+def _normalize_text(value: str) -> str:
+    """Match Playwright's has_text: collapsed whitespace, case-insensitive."""
+    return " ".join(value.split()).lower()
 
 
 def _describe_control(control: dict[str, object]) -> str:
