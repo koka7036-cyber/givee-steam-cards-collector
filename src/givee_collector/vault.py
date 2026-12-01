@@ -73,6 +73,8 @@ def _b64(data: bytes) -> str:
 
 
 def _b64decode(value: str) -> bytes:
+    if not isinstance(value, str):
+        raise VaultIntegrityError("invalid encoded vault field")
     try:
         return base64.b64decode(value.encode("ascii"), validate=True)
     except (ValueError, TypeError) as exc:
@@ -192,14 +194,30 @@ class VaultCore:
     def load_from(cls, path: str | Path, master_password: str) -> "VaultCore":
         """Load and decrypt only the Vault root key; account objects stay encrypted."""
         source = Path(path)
-        payload = json.loads(source.read_text(encoding="utf-8"))
+        try:
+            payload = json.loads(source.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise VaultIntegrityError("invalid vault file") from exc
+        if not isinstance(payload, dict):
+            raise VaultIntegrityError("invalid vault file")
         if payload.get("format") != "givee-vault" or payload.get("version") != 1:
             raise VaultIntegrityError("unsupported vault format")
 
-        raw_envelope = payload["envelope"]
+        raw_envelope = payload.get("envelope")
+        if not isinstance(raw_envelope, dict):
+            raise VaultIntegrityError("invalid vault envelope")
+        if (
+            not isinstance(raw_envelope.get("vault_id"), str)
+            or type(raw_envelope.get("version")) is not int
+            or any(
+                not isinstance(raw_envelope.get(field), str)
+                for field in ("salt", "nonce", "wrapped_vrk")
+            )
+        ):
+            raise VaultIntegrityError("invalid vault envelope")
         envelope = VaultEnvelope(
-            vault_id=str(raw_envelope["vault_id"]),
-            version=int(raw_envelope["version"]),
+            vault_id=raw_envelope["vault_id"],
+            version=raw_envelope["version"],
             salt=_b64decode(raw_envelope["salt"]),
             nonce=_b64decode(raw_envelope["nonce"]),
             wrapped_vrk=_b64decode(raw_envelope["wrapped_vrk"]),
@@ -223,18 +241,34 @@ class VaultCore:
             raise VaultIntegrityError("invalid vault manifest")
 
         for object_id, raw_object in objects.items():
+            if (
+                not isinstance(raw_object, dict)
+                or type(raw_object.get("revision")) is not int
+                or any(
+                    not isinstance(raw_object.get(field), str)
+                    for field in ("nonce", "wrapped_dek", "ciphertext")
+                )
+            ):
+                raise VaultIntegrityError("invalid vault object index")
             vault._objects[object_id] = ProtectedObject(
                 object_id=object_id,
-                revision=int(raw_object["revision"]),
+                revision=raw_object["revision"],
                 nonce=_b64decode(raw_object["nonce"]),
                 wrapped_dek=_b64decode(raw_object["wrapped_dek"]),
                 ciphertext=_b64decode(raw_object["ciphertext"]),
             )
         for steam_id64, raw_account in accounts.items():
+            if (
+                not isinstance(steam_id64, str)
+                or not isinstance(raw_account, dict)
+                or not isinstance(raw_account.get("object_id"), str)
+                or type(raw_account.get("revision")) is not int
+            ):
+                raise VaultIntegrityError("invalid vault manifest")
             vault._accounts[steam_id64] = VaultAccountRecord(
                 steam_id64=steam_id64,
-                object_id=str(raw_account["object_id"]),
-                revision=int(raw_account["revision"]),
+                object_id=raw_account["object_id"],
+                revision=raw_account["revision"],
             )
 
         for record in vault._accounts.values():
